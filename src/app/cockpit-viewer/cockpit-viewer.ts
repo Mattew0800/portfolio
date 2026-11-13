@@ -83,6 +83,21 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private logScreenEntries: Array<{ text: string; status: 'ok' | 'pending'; addedAt: number }> = [];
     private interactionEntries: BootEntry[] = [];
     private destroy$ = new Subject<void>();
+
+    // Tracking para interacción táctil (Tap detection)
+    private activePointerId: number | null = null;
+    private pointerDownPos: { x: number; y: number } = { x: 0, y: 0 };
+    private pointerDownTime: number = 0;
+    private lastTouchTapTime: number = 0;
+
+    // Referencias estables de listeners para evitar memory leaks en ngOnDestroy
+    private readonly boundOnMouseMove = (event: MouseEvent) => this.onMouseMove(event);
+    private readonly boundOnMouseClick = (event: MouseEvent) => this.onMouseClick(event);
+    private readonly boundOnPointerDown = (event: PointerEvent) => this.onPointerDown(event);
+    private readonly boundOnPointerUp = (event: PointerEvent) => this.onPointerUp(event);
+    private readonly boundOnPointerCancel = (event: PointerEvent) => this.onPointerCancel(event);
+    private readonly boundOnWindowResize = () => this.onWindowResize();
+
     constructor(
         private appRef: ApplicationRef,
         private injector: EnvironmentInjector,
@@ -132,9 +147,12 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             video.src = '';
         });
         this.renderer.dispose();
-        window.removeEventListener('resize', this.onWindowResize.bind(this));
-        window.removeEventListener('mousemove', this.onMouseMove.bind(this));
-        window.removeEventListener('click', this.onMouseClick.bind(this));
+        window.removeEventListener('resize', this.boundOnWindowResize);
+        window.removeEventListener('mousemove', this.boundOnMouseMove);
+        window.removeEventListener('click', this.boundOnMouseClick);
+        window.removeEventListener('pointerdown', this.boundOnPointerDown);
+        window.removeEventListener('pointerup', this.boundOnPointerUp);
+        window.removeEventListener('pointercancel', this.boundOnPointerCancel);
     }
 
     private initScene(): void {
@@ -176,7 +194,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
 
         // Manejar resize
-        window.addEventListener('resize', this.onWindowResize.bind(this));
+        window.addEventListener('resize', this.boundOnWindowResize);
     }
 
     private loadModel(): void {
@@ -1438,29 +1456,94 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     }
 
     private setupMouseEvents(): void {
-        window.addEventListener('mousemove', this.onMouseMove.bind(this));
-        window.addEventListener('click', this.onMouseClick.bind(this));
-        console.log('🖱️ Event listeners de mouse configurados');
+        window.addEventListener('mousemove', this.boundOnMouseMove);
+        window.addEventListener('click', this.boundOnMouseClick);
+        window.addEventListener('pointerdown', this.boundOnPointerDown);
+        window.addEventListener('pointerup', this.boundOnPointerUp);
+        window.addEventListener('pointercancel', this.boundOnPointerCancel);
+        console.log('🖱️📱 Event listeners de interacción (mouse y touch) configurados');
     }
 
-    private onMouseClick(event: MouseEvent): void {
-        // Ignorar clicks si hay un modal abierto
-        if (this.activeModal) {
-            console.log('🚫 Click ignorado - Modal abierto:', this.activeModal);
+    private onPointerDown(event: PointerEvent): void {
+        // En desktop con mouse se preserva el flujo nativo de mousemove/click
+        if (event.pointerType === 'mouse') return;
+
+        // Evitar multi-touch accidental: si ya hay un puntero activo, ignorar secundarios
+        if (this.activePointerId !== null) {
+            console.log('📱 Touch pointerdown ignorado (ya hay puntero activo):', event.pointerId);
             return;
         }
 
-        console.log('🖱️ CLICK DETECTADO - Probando raycasting...');
+        this.activePointerId = event.pointerId;
+        this.pointerDownPos = { x: event.clientX, y: event.clientY };
+        this.pointerDownTime = performance.now();
+        console.log('📱 Touch pointerdown registrado:', { id: event.pointerId, x: event.clientX, y: event.clientY });
+    }
+
+    private onPointerUp(event: PointerEvent): void {
+        if (event.pointerType === 'mouse') return;
+        if (event.pointerId !== this.activePointerId) return;
+
+        this.activePointerId = null;
+
+        const dx = event.clientX - this.pointerDownPos.x;
+        const dy = event.clientY - this.pointerDownPos.y;
+        const distance = Math.hypot(dx, dy);
+        const duration = performance.now() - this.pointerDownTime;
+
+        console.log('📱 Touch pointerup recibido:', {
+            id: event.pointerId,
+            distanciaPx: distance.toFixed(1),
+            duracionMs: duration.toFixed(1)
+        });
+
+        // Umbrales de Tap: distancia <= 10px y duración <= 300ms
+        if (distance <= 10 && duration <= 300) {
+            console.log('📱 ✅ Tap touch detectado. Ejecutando interacción...');
+            this.lastTouchTapTime = performance.now();
+            this.executeInteractionAt(event.clientX, event.clientY, 'touch');
+        } else {
+            console.log('📱 ❌ Gesto touch descartado como tap (movimiento excesivo o pulsación larga)');
+        }
+    }
+
+    private onPointerCancel(event: PointerEvent): void {
+        if (event.pointerId === this.activePointerId) {
+            console.log('📱 Touch pointercancel recibido para id:', event.pointerId);
+            this.activePointerId = null;
+        }
+    }
+
+    private onMouseClick(event: MouseEvent): void {
+        console.log('🖱️ Evento click recibido en window:', { clientX: event.clientX, clientY: event.clientY });
+
+        // Si este click proviene de un tap táctil procesado recientemente (< 500ms), se descarta para evitar duplicados
+        if (this.lastTouchTapTime > 0 && (performance.now() - this.lastTouchTapTime) < 500) {
+            console.log('⏭️ Click sintético ignorado (ya procesado por tap táctil)');
+            return;
+        }
+
+        this.executeInteractionAt(event.clientX, event.clientY, 'mouse');
+    }
+
+    private executeInteractionAt(clientX: number, clientY: number, source: 'mouse' | 'touch'): void {
+        // Ignorar clicks si hay un modal abierto
+        if (this.activeModal) {
+            console.log(`🚫 Interacción (${source}) ignorada - Modal abierto:`, this.activeModal);
+            return;
+        }
+
+        console.log(`🎯 INTERACCIÓN DETECTADA [${source.toUpperCase()}] en (${clientX}, ${clientY}) - Probando raycasting...`);
 
         const canvas = this.canvasRef.nativeElement;
         const rect = canvas.getBoundingClientRect();
 
-        this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-        this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        this.mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        this.mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
 
         this.raycaster.setFromCamera(this.mouse, this.camera);
 
-        console.log('   📍 Posición del mouse (normalizada):', { x: this.mouse.x, y: this.mouse.y });
+        console.log('   📍 Posición normalizada:', { x: this.mouse.x, y: this.mouse.y });
         console.log('   📹 Posición de la cámara:', this.camera.position);
         console.log('   🎯 Ray origin:', this.raycaster.ray.origin);
         console.log('   ➡️ Ray direction:', this.raycaster.ray.direction);

@@ -30,11 +30,11 @@ $font-mono:    'Share Tech Mono', monospace;
 }
 
 @keyframes glitch {
-  0%,  90%  { opacity: 0; clip-path: inset(0 0 100% 0); }
-  91%        { opacity: .75; clip-path: inset(18% 0 32% 0); transform: translateX(-4px); color: #e84c4c; }
-  93%        { opacity: .5;  clip-path: inset(58% 0 8%  0); transform: translateX( 4px); color: #4ce0e8; }
-  95%        { opacity: .65; clip-path: inset(38% 0 22% 0); transform: translateX(-2px); color: #e84c4c; }
-  97%, 100%  { opacity: 0; clip-path: inset(0 0 100% 0); }
+  0%,  90%  { opacity: 0; clip-path: inset(0 0 100% 0); transform: translateX(0); }
+  91%        { opacity: .75; clip-path: inset(18% 0 32% 0); transform: translateX(-2px); color: #e84c4c; }
+  93%        { opacity: .5;  clip-path: inset(58% 0 8%  0); transform: translateX( 2px); color: #4ce0e8; }
+  95%        { opacity: .65; clip-path: inset(38% 0 22% 0); transform: translateX(-1px); color: #e84c4c; }
+  97%, 100%  { opacity: 0; clip-path: inset(0 0 100% 0); transform: translateX(0); }
 }
 
 @keyframes pulse-border {
@@ -137,7 +137,7 @@ $font-mono:    'Share Tech Mono', monospace;
   height: 2px;
   background: rgba($accent, .06);
   animation: scan 5.5s linear infinite;
-  //animation-delay: -2s;
+  animation-delay: 0.5s;
 }
 
 // Grid reducido para no competir con el contenido
@@ -207,14 +207,14 @@ $font-mono:    'Share Tech Mono', monospace;
 
 // ─── Bloque de nombre ────────────────────────────────────────────
 .name-block {
-  position: relative;
+  position: inline-block;
   margin-bottom: 56px;
   line-height: 1;
 }
 
 .name {
   font-family: $font-display;
-  font-size: clamp(48px, 9vw, 80px); // más grande
+  font-size: clamp(32px, 6vw, 90px);
   font-weight: 900;
   color: #fff;
   opacity: 1;
@@ -242,10 +242,11 @@ $font-mono:    'Share Tech Mono', monospace;
   &--glitch {
     position: absolute;
     top: 0;
-    left: 50%;
+    left: 49.5%;
     transform: translateX(-50%);
     color: #fff;
     pointer-events: none;
+    opacity: 10;
     animation: glitch 9s 5s infinite;
     user-select: none;
     text-shadow: none; // glitch sin glow para que el efecto clip sea nítido
@@ -271,6 +272,7 @@ $font-mono:    'Share Tech Mono', monospace;
     margin-bottom: 28px;
     position: relative;
     display: inline-block;
+    white-space: nowrap;
 
     // El truco: un resplandor que lo haga vibrar
     text-shadow:
@@ -314,8 +316,9 @@ $font-mono:    'Share Tech Mono', monospace;
   letter-spacing: 4px;
   padding: 13px 32px;
   text-transform: uppercase;
-  margin-bottom: 50px;
+  margin-bottom: 80px;
   pointer-events: auto;
+  cursor: pointer;
   transition:
           background     .25s,
           color          .25s,
@@ -370,7 +373,7 @@ $font-mono:    'Share Tech Mono', monospace;
   display: flex;
   align-items: center;
   gap: 28px;
-
+  
   &__link {
     display: inline-flex;
     align-items: center;
@@ -386,6 +389,8 @@ $font-mono:    'Share Tech Mono', monospace;
     pointer-events: auto;
     transition: all .3s ease;
     border-bottom: 1px solid transparent;
+    cursor: pointer;
+
 
     &:hover {
       color: #01f1f1;
@@ -393,6 +398,7 @@ $font-mono:    'Share Tech Mono', monospace;
       text-shadow: 0 0 10px rgba(1, 241, 241, 0.6);
       filter: drop-shadow(0 0 6px rgba(1, 241, 241, 0.5));
       letter-spacing: 4px;
+      
     }
   }
 
@@ -428,8 +434,48 @@ $font-mono:    'Share Tech Mono', monospace;
 // ─────────────────────────────────────────────────────────────────
 // RESPONSIVE
 // ─────────────────────────────────────────────────────────────────
+@media (max-width: 768px) {
+  .name {
+    letter-spacing: 4px;
+  }
+
+  .title--main {
+    letter-spacing: 5px;
+
+    &::before { margin-right: 8px; }
+    &::after  { margin-left: 8px; }
+  }
+}
+
 @media (max-width: 480px) {
-  .name { letter-spacing: 3px; }
-  .cta  { font-size: 10px; letter-spacing: 2px; padding: 11px 20px; }
+  .name {
+    font-size: clamp(24px, 6.8vw, 32px);
+    letter-spacing: 2.5px;
+  }
+
+  .title--main {
+    font-size: clamp(14px, 3.8vw, 17px);
+    letter-spacing: 3.5px;
+
+    &::before { margin-right: 6px; }
+    &::after  { margin-left: 6px; }
+  }
+
+  .cta  { font-size: 10px; letter-spacing: 2px; padding: 11px 20px; margin-bottom: 45px; }
   .hud__line { display: none; }
+}
+
+@media (max-width: 360px) {
+  .name {
+    font-size: 21px;
+    letter-spacing: 1.5px;
+  }
+
+  .title--main {
+    font-size: 13px;
+    letter-spacing: 2.5px;
+
+    &::before { margin-right: 4px; }
+    &::after  { margin-left: 4px; }
+  }
 }
