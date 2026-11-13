@@ -1,8 +1,8 @@
-import {
+﻿import {
     Component, ElementRef, OnInit, ViewChild, OnDestroy, ApplicationRef, createComponent, EnvironmentInjector, Type,
     NgZone
 } from '@angular/core';
-import { CommonModule, UpperCasePipe } from '@angular/common';
+import { CommonModule } from '@angular/common';
 import { Router } from '@angular/router';
 import { Subject, takeUntil } from 'rxjs';
 import { ModuleStateService, BootEntry } from '../services/module-state.service';
@@ -19,6 +19,7 @@ import {AboutComponent} from "../modals/about-modal/about-modal";
 import {ContactComponent} from "../modals/contact-modal/contact-modal";
 import { ShipModalComponent } from '../modals/ship-modal-component/ship-modal-component';
 import {LogsModalComponent} from "../modals/logs-modal-component/logs-modal-component";
+import { OrientationGuardComponent } from '../presentation/components/orientation-guard/orientation-guard';
 
 @Component({
     selector: 'app-cockpit-viewer',
@@ -31,6 +32,7 @@ import {LogsModalComponent} from "../modals/logs-modal-component/logs-modal-comp
         LogsModalComponent,
         AboutComponent,
         ShipModalComponent,
+        OrientationGuardComponent,
     ],
     templateUrl: './cockpit-viewer.html',
     styleUrl: './cockpit-viewer.scss',
@@ -40,13 +42,15 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     @ViewChild('canvas', { static: true })
     private canvasRef! : ElementRef<HTMLCanvasElement>;
 
-    // Flag público para controlar el overlay de carga
     modelLoaded = false;
-
-    // Modal control
     activeModal: string | null = null;
+    isMobilePortrait = false;
 
-    // Contadores para tracking de carga
+    private readonly orientationQuery = '(orientation: portrait) and (pointer: coarse) and (max-width: 1024px)';
+    private orientationMediaQuery?: MediaQueryList;
+    private orientationListener?: (event: MediaQueryListEvent) => void;
+    private threeInitialized = false;
+
     private videosLoaded = 0;
     private videosRequired = 0;
     private texturesRendered = 0;
@@ -74,7 +78,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private screenTextures: Map<string, THREE.CanvasTexture> = new Map();
     private interactivePlanes: THREE.Mesh[] = [];
     private hoveredPlane: THREE.Mesh | null = null;
-    private hoverTextures: Map<number, THREE.CanvasTexture> = new Map(); // Cache de texturas pre-renderizadas
+    private hoverTextures: Map<number, THREE.CanvasTexture> = new Map();
     private isPreRenderingTextures: boolean = false;
 
     private logScreenAnimFrame = 0;
@@ -84,13 +88,11 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private interactionEntries: BootEntry[] = [];
     private destroy$ = new Subject<void>();
 
-    // Tracking para interacción táctil (Tap detection)
     private activePointerId: number | null = null;
     private pointerDownPos: { x: number; y: number } = { x: 0, y: 0 };
     private pointerDownTime: number = 0;
     private lastTouchTapTime: number = 0;
 
-    // Referencias estables de listeners para evitar memory leaks en ngOnDestroy
     private readonly boundOnMouseMove = (event: MouseEvent) => this.onMouseMove(event);
     private readonly boundOnMouseClick = (event: MouseEvent) => this.onMouseClick(event);
     private readonly boundOnPointerDown = (event: PointerEvent) => this.onPointerDown(event);
@@ -106,19 +108,18 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         private ngZone: NgZone,
         private moduleStateService: ModuleStateService,
     ) {
-        // Suscribirse a cambios del modal
         this.modalService.activeModal$.subscribe(modal => {
             this.activeModal = modal;
         });
     }
 
     ngOnInit(): void {
-        this.initScene();
-        this.loadModel();
-        this.animate();
-        this.setupMouseEvents();
+        this.setupOrientationGuard();
 
-        // Suscripción a interaction entries del ModuleStateService
+        if (!this.isMobilePortrait) {
+            this.initializeViewerOnce();
+        }
+
         this.moduleStateService.interactionLogHistory$
             .pipe(takeUntil(this.destroy$))
             .subscribe(entries => {
@@ -129,6 +130,14 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     ngOnDestroy(): void {
         this.destroy$.next();
         this.destroy$.complete();
+
+        if (this.orientationMediaQuery && this.orientationListener) {
+            this.orientationMediaQuery.removeEventListener('change', this.orientationListener);
+        }
+
+        if (!this.threeInitialized) {
+            return;
+        }
 
         if (this.animationId) {
             cancelAnimationFrame(this.animationId);
@@ -141,7 +150,6 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         if (this.debugInterval) {
             clearInterval(this.debugInterval);
         }
-        // Limpiar videos
         this.videos.forEach(video => {
             video.pause();
             video.src = '';
@@ -155,12 +163,47 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         window.removeEventListener('pointercancel', this.boundOnPointerCancel);
     }
 
+    private setupOrientationGuard(): void {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
+            this.isMobilePortrait = false;
+            return;
+        }
+
+        this.orientationMediaQuery = window.matchMedia(this.orientationQuery);
+        this.isMobilePortrait = this.orientationMediaQuery.matches;
+
+        this.orientationListener = (event: MediaQueryListEvent) => {
+            this.handleOrientationChange(event.matches);
+        };
+
+        this.orientationMediaQuery.addEventListener('change', this.orientationListener);
+    }
+
+    private handleOrientationChange(isPortrait: boolean): void {
+        this.isMobilePortrait = isPortrait;
+
+        if (!isPortrait) {
+            this.initializeViewerOnce();
+            setTimeout(() => this.onWindowResize(), 0);
+        }
+    }
+
+    private initializeViewerOnce(): void {
+        if (this.threeInitialized) {
+            return;
+        }
+
+        this.initScene();
+        this.loadModel();
+        this.animate();
+        this.setupMouseEvents();
+        this.threeInitialized = true;
+    }
+
     private initScene(): void {
-        // Crear la escena
         this.scene = new THREE.Scene();
         this.scene.background = new THREE.Color(0x000000);
 
-        // Crear cámara por defecto (será reemplazada por la cámara del modelo)
         const canvas = this.canvasRef.nativeElement;
         this.camera = new THREE.PerspectiveCamera(
             75,
@@ -169,7 +212,6 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             1000
         );
 
-        // Configurar renderer
         this.renderer = new THREE.WebGLRenderer({
             canvas: canvas,
             antialias: true,
@@ -177,133 +219,75 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         });
         this.renderer.setSize(canvas.clientWidth, canvas.clientHeight);
         this.renderer.setPixelRatio(window.devicePixelRatio);
-        this.renderer.shadowMap.enabled = false; // Desactivar sombras
+        this.renderer.shadowMap.enabled = false;
 
-        // Luz ambiental suave para que los modelos sean visibles sin reflejos direccionales
         const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
         this.scene.add(ambientLight);
 
-        // Controles de órbita
         this.controls = new OrbitControls(this.camera, this.renderer.domElement);
         this.controls.enableDamping = true;
         this.controls.dampingFactor = 0.05;
 
-        // Posicionar cámara por defecto
         this.camera.position.set(0, 2, 5);
         this.camera.lookAt(0, 0, 0);
 
-
-        // Manejar resize
         window.addEventListener('resize', this.boundOnWindowResize);
     }
 
     private loadModel(): void {
         const loader = new GLTFLoader();
 
-        // Reemplaza con la ruta a tu modelo
         loader.load(
             '/assets/cockpit.glb',
             (gltf: any) => {
-                console.log('Modelo cargado:', gltf);
-
-                // Agregar el modelo a la escena
                 this.scene.add(gltf.scene);
-
-                // Listar todas las cámaras disponibles primero
                 this.listAllCameras(gltf.scene);
-
-                // Listar todos los objetos para encontrar la esfera
                 this.listAllObjects(gltf.scene);
-
-                // Convertir texturas de imagen a video textures
                 this.setupVideoTextures(gltf.scene);
 
-                // Agregar luz puntual muy suave en el cockpit con tonos cálidos (naranja/dorado)
-                const cockpitLight = new THREE.PointLight(0xffb366, 0.5, 8); // Color cálido (naranja-dorado), intensidad aumentada a 0.5, distancia 8
-                cockpitLight.position.set(0, 1.5, -11); // Posición cerca del cockpit
+                const cockpitLight = new THREE.PointLight(0xffb366, 0.5, 8);
+                cockpitLight.position.set(0, 1.5, -11);
                 this.scene.add(cockpitLight);
-                console.log('💡 Luz cálida agregada en el cockpit');
 
-                // BUSCAR Y USAR LA CÁMARA ESPECÍFICA DEL MODELO
-                const sceneCamera = this.findCameraByName(gltf.scene, 'Camera'); // Cambia 'Camera' por el nombre de tu cámara
+                const sceneCamera = this.findCameraByName(gltf.scene, 'Camera');
 
                 if (sceneCamera) {
-                    console.log('✅ Usando cámara del modelo:', sceneCamera.name);
                     this.camera = sceneCamera as THREE.PerspectiveCamera;
-
-                    // Actualizar aspect ratio
                     this.camera.aspect = this.canvasRef.nativeElement.clientWidth /
                         this.canvasRef.nativeElement.clientHeight;
                     this.camera.updateProjectionMatrix();
-
-                    // Actualizar controles con la nueva cámara
                     this.controls.object = this.camera;
-
-                    // Configurar posición y rotación deseada
                     this.camera.position.set(0.010, 1.178, -12.362);
                     this.camera.rotation.set(-3.047, 0.001, 3.142);
                     this.controls.target.set(0, 0, 0);
-
-                    // PRIMERO actualizar los controles para aplicar la posición
                     this.controls.update();
-
-                    // Guardar posición original de la cámara
                     this.originalCameraPosition.copy(this.camera.position);
                     this.originalCameraRotation.copy(this.camera.rotation);
                     this.originalControlsTarget.copy(this.controls.target);
-
-                    // DESPUÉS aplicar restricciones sin mover la cámara
                     this.applyControlRestrictions();
-
-                    console.log('📹 Posición inicial de la cámara configurada:');
-                    console.log('   Position:', this.camera.position);
-                    console.log('   Rotation:', this.camera.rotation);
-                    console.log('   FOV:', this.camera.fov);
                 } else {
-                    console.warn('⚠️ No se encontró la cámara "Camera" en el modelo');
-                    console.warn('📹 Usando cámara por defecto con tu posición personalizada');
-                    // Posicionar cámara por defecto en la posición deseada
                     this.camera.position.set(0.010, 1.178, -12.362);
                     this.camera.rotation.set(-3.047, 0.001, 3.142);
                     this.controls.target.set(0, 0, 0);
-
-                    // PRIMERO actualizar los controles
                     this.controls.update();
-
-                    // Guardar posición original de la cámara
                     this.originalCameraPosition.copy(this.camera.position);
                     this.originalCameraRotation.copy(this.camera.rotation);
                     this.originalControlsTarget.copy(this.controls.target);
-
-                    // DESPUÉS aplicar restricciones
                     this.applyControlRestrictions();
                 }
 
-                // Buscar y almacenar las pantallas (Plane1, Plane2, Plane3)
                 this.findScreens(gltf.scene);
-
-
-                // Configurar contenido de las pantallas
                 this.setupScreenContent();
-
             },
-            (progress: any) => {
-                const percent = (progress.loaded / progress.total) * 100;
-                console.log(`Cargando: ${percent.toFixed(2)}%`);
-            },
-            (error: any) => {
-                console.error('Error al cargar el modelo:', error);
-                console.warn('Por favor, coloca tu archivo cockpit.glb en la carpeta portfolio/src/assets/');
-                console.warn('La escena continuará con los objetos de prueba.');
-            }
+            (_progress: any) => {},
+            (_error: any) => {}
         );
     }
-
     private setupScreenContent(): void {
-        console.log('🖥️ CONFIGURANDO CONTENIDO DE PANTALLAS...');
+        console.log('ðŸ–¥ï¸ CONFIGURANDO CONTENIDO DE PANTALLAS...');
 
         this.screenMeshes.forEach((mesh) => {
-            // Definir componente según el nombre de la pantalla
+            // Definir componente segÃºn el nombre de la pantalla
             let component: Type<any> | null = null;
             switch (mesh.name) {
                 case 'Plane_1':
@@ -316,20 +300,20 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                     component = MainScreen;
                     break;
                 default:
-                    console.warn(`No se encontró componente para: ${mesh.name}`);
+                    console.warn(`No se encontrÃ³ componente para: ${mesh.name}`);
             }
 
             if (component) {
                 // Crear canvas y textura para esta pantalla usando el componente Angular
                 this.createScreenTextureFromComponent(mesh, component);
                 this.texturesRendered++;
-                console.log(`✅ Pantalla ${mesh.name} renderizada (${this.texturesRendered}/${this.screenMeshes.length - 1})`);
+                console.log(`âœ… Pantalla ${mesh.name} renderizada (${this.texturesRendered}/${this.screenMeshes.length - 1})`);
 
                 // Si es la pantalla principal, crear planos interactivos para los LI
                 if (mesh.name === 'Plane_3') {
                     setTimeout(() => {
                         this.createInteractivePlanesForMainScreen(mesh);
-                        // Pre-renderizar texturas de hover para respuesta instantánea
+                        // Pre-renderizar texturas de hover para respuesta instantÃ¡nea
                         this.preRenderHoverTextures();
                     }, 1000); // Esperar a que se renderice
                 }
@@ -338,26 +322,26 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
 
 
-        console.log('✅ Contenido de pantallas configurado');
+        console.log('âœ… Contenido de pantallas configurado');
 
-        // Verificar si todo está listo
+
         this.checkIfFullyLoaded();
     }
 
     private checkIfFullyLoaded(): void {
-        console.log(`⏳ Verificando estado de carga...`);
+        console.log(`â³ Verificando estado de carga...`);
         console.log(`   Videos: ${this.videosLoaded}/${this.videosRequired}`);
         console.log(`   Texturas: ${this.texturesRendered}/${this.screenMeshes.length - 1}`); // -1 porque Plane_1 es modal
         console.log(`   Primer frame: ${this.firstFrameRendered}`);
 
-        // Esperar a que todo esté listo
+
         const checkReady = () => {
             if (
                 this.videosLoaded >= this.videosRequired &&
                 this.texturesRendered >= this.screenMeshes.length - 1 && // -1 porque Plane_1 es modal
                 this.firstFrameRendered
             ) {
-                console.log('✅ ¡COCKPIT COMPLETAMENTE CARGADO!');
+                console.log('âœ… Â¡COCKPIT COMPLETAMENTE CARGADO!');
                 this.modelLoaded = true;
             } else {
                 setTimeout(checkReady, 200);
@@ -371,13 +355,13 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         return `
       <div style="background: linear-gradient(135deg, #1e3c72 0%, #2a5298 100%); color: white; padding: 40px; font-family: 'Segoe UI', Arial, sans-serif; height: 100%; box-sizing: border-box;">
         <h1 style="margin: 0 0 30px 0; font-size: 48px; font-weight: 600; border-bottom: 3px solid #4a90e2; padding-bottom: 15px;">
-          📂 Proyectos
+          ðŸ“‚ Proyectos
         </h1>
 
         <div style="display: flex; flex-direction: column; gap: 25px;">
           <div style="background: rgba(255,255,255,0.1); padding: 20px; border-radius: 12px; border-left: 4px solid #4a90e2;">
             <h2 style="margin: 0 0 10px 0; font-size: 32px; font-weight: 500;">E-Commerce Platform</h2>
-            <p style="margin: 0 0 12px 0; font-size: 20px; opacity: 0.9;">Sistema completo de comercio electrónico</p>
+            <p style="margin: 0 0 12px 0; font-size: 20px; opacity: 0.9;">Sistema completo de comercio electrÃ³nico</p>
             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
               <span style="background: #4a90e2; padding: 6px 14px; border-radius: 20px; font-size: 16px;">Angular</span>
               <span style="background: #4a90e2; padding: 6px 14px; border-radius: 20px; font-size: 16px;">Node.js</span>
@@ -387,7 +371,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
           <div style="background: rgba(255,255,255,0.1); padding: 20px; border-radius: 12px; border-left: 4px solid #4a90e2;">
             <h2 style="margin: 0 0 10px 0; font-size: 32px; font-weight: 500;">Dashboard Analytics</h2>
-            <p style="margin: 0 0 12px 0; font-size: 20px; opacity: 0.9;">Panel de visualización de datos en tiempo real</p>
+            <p style="margin: 0 0 12px 0; font-size: 20px; opacity: 0.9;">Panel de visualizaciÃ³n de datos en tiempo real</p>
             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
               <span style="background: #4a90e2; padding: 6px 14px; border-radius: 20px; font-size: 16px;">React</span>
               <span style="background: #4a90e2; padding: 6px 14px; border-radius: 20px; font-size: 16px;">D3.js</span>
@@ -397,7 +381,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
           <div style="background: rgba(255,255,255,0.1); padding: 20px; border-radius: 12px; border-left: 4px solid #4a90e2;">
             <h2 style="margin: 0 0 10px 0; font-size: 32px; font-weight: 500;">Mobile App</h2>
-            <p style="margin: 0 0 12px 0; font-size: 20px; opacity: 0.9;">Aplicación móvil multiplataforma</p>
+            <p style="margin: 0 0 12px 0; font-size: 20px; opacity: 0.9;">AplicaciÃ³n mÃ³vil multiplataforma</p>
             <div style="display: flex; gap: 10px; flex-wrap: wrap;">
               <span style="background: #4a90e2; padding: 6px 14px; border-radius: 20px; font-size: 16px;">Flutter</span>
               <span style="background: #4a90e2; padding: 6px 14px; border-radius: 20px; font-size: 16px;">Firebase</span>
@@ -413,11 +397,11 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
       <div style="background: linear-gradient(135deg, #134e5e 0%, #71b280 100%); color: white; padding: 40px; font-family: 'Segoe UI', Arial, sans-serif; height: 100%; box-sizing: border-box; display: flex; flex-direction: column; justify-content: center;">
         <div style="text-align: center;">
           <div style="width: 120px; height: 120px; background: rgba(255,255,255,0.2); border-radius: 50%; margin: 0 auto 25px; display: flex; align-items: center; justify-content: center; font-size: 60px;">
-            👨‍💻
+            ðŸ‘¨â€ðŸ’»
           </div>
 
           <h1 style="margin: 0 0 15px 0; font-size: 56px; font-weight: 600;">
-            Matías Developer
+            MatÃ­as Developer
           </h1>
 
           <h2 style="margin: 0 0 25px 0; font-size: 32px; font-weight: 400; opacity: 0.9;">
@@ -426,15 +410,15 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
           <p style="font-size: 24px; line-height: 1.6; opacity: 0.95; max-width: 600px; margin: 0 auto;">
             Desarrollador apasionado por crear experiencias web innovadoras y funcionales.
-            Especializado en tecnologías modernas y arquitecturas escalables.
+            Especializado en tecnologÃ­as modernas y arquitecturas escalables.
           </p>
 
           <div style="margin-top: 30px; display: flex; gap: 15px; justify-content: center; font-size: 22px;">
             <span style="background: rgba(255,255,255,0.2); padding: 10px 20px; border-radius: 25px;">
-              🎯 3+ años experiencia
+              ðŸŽ¯ 3+ aÃ±os experiencia
             </span>
             <span style="background: rgba(255,255,255,0.2); padding: 10px 20px; border-radius: 25px;">
-              🚀 15+ proyectos
+              ðŸš€ 15+ proyectos
             </span>
           </div>
         </div>
@@ -446,7 +430,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         return `
       <div style="background: linear-gradient(135deg, #2c3e50 0%, #3498db 100%); color: white; padding: 40px; font-family: 'Segoe UI', Arial, sans-serif; height: 100%; box-sizing: border-box;">
         <h1 style="margin: 0 0 30px 0; font-size: 48px; font-weight: 600; border-bottom: 3px solid #3498db; padding-bottom: 15px;">
-          🛠️ Skills & Contacto
+          ðŸ› ï¸ Skills & Contacto
         </h1>
 
         <div style="margin-bottom: 35px;">
@@ -471,16 +455,16 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         </div>
 
         <div>
-          <h2 style="margin: 0 0 20px 0; font-size: 36px; font-weight: 500;">📬 Contacto</h2>
+          <h2 style="margin: 0 0 20px 0; font-size: 36px; font-weight: 500;">ðŸ“¬ Contacto</h2>
           <div style="display: flex; flex-direction: column; gap: 12px; font-size: 22px;">
             <div style="background: rgba(255,255,255,0.15); padding: 15px 20px; border-radius: 10px;">
-              📧 matias@developer.com
+              ðŸ“§ matias@developer.com
             </div>
             <div style="background: rgba(255,255,255,0.15); padding: 15px 20px; border-radius: 10px;">
-              💼 linkedin.com/in/matias
+              ðŸ’¼ linkedin.com/in/matias
             </div>
             <div style="background: rgba(255,255,255,0.15); padding: 15px 20px; border-radius: 10px;">
-              🐙 github.com/matias
+              ðŸ™ github.com/matias
             </div>
           </div>
         </div>
@@ -497,47 +481,47 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     }
 
     private createScreenTexture(mesh: THREE.Mesh, htmlContent: string): void {
-        console.log(`   🎨 Creando textura para: "${mesh.name}"`);
-        console.log(`   📝 Nombre exacto del mesh:`, mesh.name);
-        console.log(`   📝 Tipo de dato:`, typeof mesh.name);
-        console.log(`   📝 Longitud del nombre:`, mesh.name?.length);
+        console.log(`   ðŸŽ¨ Creando textura para: "${mesh.name}"`);
+        console.log(`   ðŸ“ Nombre exacto del mesh:`, mesh.name);
+        console.log(`   ðŸ“ Tipo de dato:`, typeof mesh.name);
+        console.log(`   ðŸ“ Longitud del nombre:`, mesh.name?.length);
 
-        // Verificar geometría y UVs
+        // Verificar geometrÃ­a y UVs
         if (mesh.geometry) {
             const hasUVs = mesh.geometry.attributes['uv'] !== undefined;
-            console.log(`   📐 Geometría tiene UVs:`, hasUVs);
+            console.log(`   ðŸ“ GeometrÃ­a tiene UVs:`, hasUVs);
             if (!hasUVs) {
-                console.warn(`   ⚠️ La geometría de "${mesh.name}" NO tiene UVs - generando UVs automáticamente...`);
+                console.warn(`   âš ï¸ La geometrÃ­a de "${mesh.name}" NO tiene UVs - generando UVs automÃ¡ticamente...`);
 
-                // Generar UVs planos automáticamente
+                // Generar UVs planos automÃ¡ticamente
                 this.generatePlaneUVs(mesh.geometry);
 
-                console.log(`   ✅ UVs generados para "${mesh.name}"`);
+                console.log(`   âœ… UVs generados para "${mesh.name}"`);
             }
         }
 
         // Crear canvas offscreen
         const canvas = document.createElement('canvas');
-        canvas.width = 2048;  // Mayor resolución para mejor calidad
+        canvas.width = 2048;  // Mayor resoluciÃ³n para mejor calidad
         canvas.height = 2048;
         const ctx = canvas.getContext('2d');
 
         if (!ctx) {
-            console.error('   ❌ No se pudo obtener contexto 2D');
+            console.error('   âŒ No se pudo obtener contexto 2D');
             return;
         }
 
-        console.log(`   📝 Material actual:`, mesh.material);
+        console.log(`   ðŸ“ Material actual:`, mesh.material);
 
         // Renderizar contenido en el canvas ANTES de crear la textura
         this.renderHTMLToCanvas(canvas, ctx, htmlContent, mesh.name);
 
-        console.log(`   🎨 Canvas renderizado, verificando contenido...`);
+        console.log(`   ðŸŽ¨ Canvas renderizado, verificando contenido...`);
 
         // Verificar que el canvas tenga contenido
         const imageData = ctx.getImageData(0, 0, 100, 100);
         const hasContent = imageData.data.some(value => value !== 0);
-        console.log(`   🔍 Canvas tiene contenido visible:`, hasContent);
+        console.log(`   ðŸ” Canvas tiene contenido visible:`, hasContent);
 
         // Crear textura del canvas
         const texture = new THREE.CanvasTexture(canvas);
@@ -547,11 +531,11 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         texture.flipY = true; // Invertir verticalmente
         texture.wrapS = THREE.ClampToEdgeWrapping;
         texture.wrapT = THREE.ClampToEdgeWrapping;
-        // Rotar la textura -90 grados para corregir orientación
+        // Rotar la textura -90 grados para corregir orientaciÃ³n
         texture.rotation = -Math.PI / 2;
-        texture.center.set(0.5, 0.5); // Centro de rotación
+        texture.center.set(0.5, 0.5); // Centro de rotaciÃ³n
 
-        console.log(`   ✅ Textura de canvas creada`);
+        console.log(`   âœ… Textura de canvas creada`);
 
         // REEMPLAZAR COMPLETAMENTE el material con uno nuevo
         const newMaterial = new THREE.MeshBasicMaterial({
@@ -579,32 +563,32 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         mesh.frustumCulled = false; // Evitar que se oculte por culling
         mesh.renderOrder = 999; // Renderizar al final
 
-        console.log(`   ✅ Material reemplazado con textura de canvas`);
-        console.log(`   📊 Canvas size: ${canvas.width}x${canvas.height}`);
-        console.log(`   🎨 Material final:`, mesh.material);
-        console.log(`   🖼️ Textura aplicada:`, (mesh.material as THREE.MeshBasicMaterial).map);
-        console.log(`   👁️ Mesh visible:`, mesh.visible);
-        console.log(`   📐 Mesh position:`, mesh.position);
-        console.log(`   📐 World position:`, mesh.getWorldPosition(new THREE.Vector3()));
+        console.log(`   âœ… Material reemplazado con textura de canvas`);
+        console.log(`   ðŸ“Š Canvas size: ${canvas.width}x${canvas.height}`);
+        console.log(`   ðŸŽ¨ Material final:`, mesh.material);
+        console.log(`   ðŸ–¼ï¸ Textura aplicada:`, (mesh.material as THREE.MeshBasicMaterial).map);
+        console.log(`   ðŸ‘ï¸ Mesh visible:`, mesh.visible);
+        console.log(`   ðŸ“ Mesh position:`, mesh.position);
+        console.log(`   ðŸ“ World position:`, mesh.getWorldPosition(new THREE.Vector3()));
 
         // Guardar referencias
         this.screenCanvases.set(mesh.name, canvas);
         this.screenTextures.set(mesh.name, texture);
 
-        console.log(`   ✅ Textura creada y aplicada correctamente a ${mesh.name}`);
+        console.log(`   âœ… Textura creada y aplicada correctamente a ${mesh.name}`);
     }
 
     private createScreenTextureFromComponent(mesh: THREE.Mesh, component: Type<any>): void {
-        console.log(`   🎨 Creando textura desde componente para: "${mesh.name}"`);
+        console.log(`   ðŸŽ¨ Creando textura desde componente para: "${mesh.name}"`);
 
-        // Verificar geometría y UVs
+        // Verificar geometrÃ­a y UVs
         if (mesh.geometry) {
             const hasUVs = mesh.geometry.attributes['uv'] !== undefined;
-            console.log(`   📐 Geometría tiene UVs:`, hasUVs);
+            console.log(`   ðŸ“ GeometrÃ­a tiene UVs:`, hasUVs);
             if (!hasUVs) {
-                console.warn(`   ⚠️ La geometría de "${mesh.name}" NO tiene UVs - generando UVs automáticamente...`);
+                console.warn(`   âš ï¸ La geometrÃ­a de "${mesh.name}" NO tiene UVs - generando UVs automÃ¡ticamente...`);
                 this.generatePlaneUVs(mesh.geometry);
-                console.log(`   ✅ UVs generados para "${mesh.name}"`);
+                console.log(`   âœ… UVs generados para "${mesh.name}"`);
             }
         }
 
@@ -620,7 +604,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         hostElement.style.pointerEvents = 'none';
         document.body.appendChild(hostElement);
 
-        // Crear el componente dinámicamente
+        // Crear el componente dinÃ¡micamente
         const componentRef = createComponent(component, {
             environmentInjector: this.injector,
             hostElement: hostElement
@@ -629,13 +613,13 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         // Adjuntar al ApplicationRef para que Angular lo detecte
         this.appRef.attachView(componentRef.hostView);
 
-        // Forzar detección de cambios
+        // Forzar detecciÃ³n de cambios
         componentRef.changeDetectorRef.detectChanges();
 
         // Esperar a que el DOM se actualice y los estilos se apliquen
         setTimeout(() => {
             // ------------------------------------------
-            // PLANE_2 (Log Screen): captura con tamaño lógico fijo y escalado
+            // PLANE_2 (Log Screen): captura con tamaÃ±o lÃ³gico fijo y escalado
             // ------------------------------------------
             // Limpiamos el componente que no usaremos
             if (mesh.name === 'Plane_2') {
@@ -652,7 +636,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 this.logScreenCanvas = canvas;
                 this.logScreenEntries = [];
 
-                // Precargar líneas de boot
+                // Precargar lÃ­neas de boot
                 const bootLines = [
                     'Initializing core systems',
                     'Loading navigation interface',
@@ -668,7 +652,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                     });
                 });
 
-// Precargar líneas de interaction (aparecerán después)
+// Precargar lÃ­neas de interaction (aparecerÃ¡n despuÃ©s)
                 const interactionLines = [
                     'Accessing module: EXIT',
                     'Loading component data',
@@ -678,7 +662,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                     'Rendering interface',
                 ];
                 interactionLines.forEach((text, i) => {
-                    // Aparecerán progresivamente en los próximos segundos
+                    // AparecerÃ¡n progresivamente en los prÃ³ximos segundos
                     setTimeout(() => {
                         this.logScreenEntries.push({
                             text,
@@ -704,9 +688,9 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 const newMaterial = new THREE.MeshBasicMaterial({
                     map: texture,
                     side: THREE.DoubleSide,
-                    transparent: false,   // ← opaco
-                    opacity: 1,           // ← total
-                    depthWrite: true      // ← evita artefactos de profundidad
+                    transparent: false,   // â† opaco
+                    opacity: 1,           // â† total
+                    depthWrite: true      // â† evita artefactos de profundidad
                 });
 
                 if (mesh.material) {
@@ -722,7 +706,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 this.screenCanvases.set(mesh.name, canvas);
                 this.screenTextures.set(mesh.name, texture);
 
-                // Iniciar animación fuera de la zona de Angular
+                // Iniciar animaciÃ³n fuera de la zona de Angular
                 this.ngZone.runOutsideAngular(() => this.startLogScreenAnimation());
                 this.ngZone.runOutsideAngular(() => {
                     setInterval(() => {
@@ -745,12 +729,12 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                     }, 7000);
                 });
 
-                console.log('✅ Live log‑screen canvas started');
+                console.log('âœ… Live logâ€‘screen canvas started');
                 return;
             }
 
             // ------------------------------------------
-            // ELIMINACIÓN DE FRAMES Y SVG (Plane_1 solía tener un SVG)
+            // ELIMINACIÃ“N DE FRAMES Y SVG (Plane_1 solÃ­a tener un SVG)
             // ------------------------------------------
             if (mesh.name === 'Plane_1' || mesh.name === 'Plane_2') {
                 const frameElement = hostElement.querySelector('app-cockpit-screen-frame');
@@ -768,12 +752,12 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 const svgElement = hostElement.querySelector('svg');
                 if (svgElement) {
                     svgElement.remove();
-                    console.log('🗑️ SVG eliminado para Plane_1');
+                    console.log('ðŸ—‘ï¸ SVG eliminado para Plane_1');
                 }
             }
 
             // ------------------------------------------
-            // FLUJO ORIGINAL PARA LAS DEMÁS PANTALLAS
+            // FLUJO ORIGINAL PARA LAS DEMÃS PANTALLAS
             // ------------------------------------------
             const canvas = document.createElement('canvas');
             canvas.width = 2048;
@@ -819,14 +803,14 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                     if (mesh.name === 'Plane_3') {
                         this.hoverTextures.set(-1, texture);
                     }
-                    console.log(`✅ Textura generada para ${mesh.name}`);
+                    console.log(`âœ… Textura generada para ${mesh.name}`);
 
                     setTimeout(() => {
                         this.cleanup(componentRef, hostElement);
                     }, 100);
                 })
                 .catch(error => {
-                    console.error('❌ Error al renderizar componente:', error);
+                    console.error('âŒ Error al renderizar componente:', error);
                     this.cleanup(componentRef, hostElement);
                 });
 
@@ -834,7 +818,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     }
 
     private loadImageToScreen(mesh: THREE.Mesh, imagePath: string): void {
-        console.log(`   🖼️ Cargando imagen para pantalla: ${mesh.name} desde ${imagePath}`);
+        console.log(`   ðŸ–¼ï¸ Cargando imagen para pantalla: ${mesh.name} desde ${imagePath}`);
 
         const textureLoader = new THREE.TextureLoader();
 
@@ -872,14 +856,14 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 mesh.frustumCulled = false;
                 mesh.renderOrder = 999;
 
-                console.log(`   ✅ Imagen cargada y aplicada a ${mesh.name}`);
+                console.log(`   âœ… Imagen cargada y aplicada a ${mesh.name}`);
             },
             (progress: ProgressEvent) => {
                 const percent = (progress.loaded / progress.total) * 100;
-                console.log(`   📥 Cargando imagen para ${mesh.name}: ${percent.toFixed(2)}%`);
+                console.log(`   ðŸ“¥ Cargando imagen para ${mesh.name}: ${percent.toFixed(2)}%`);
             },
             (err: unknown) => {
-                console.error(`   ❌ Error al cargar imagen para ${mesh.name}:`, err);
+                console.error(`   âŒ Error al cargar imagen para ${mesh.name}:`, err);
             }
         );
     }
@@ -901,9 +885,9 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             ctx.clearRect(0, 0, targetCanvas.width, targetCanvas.height);
             ctx.drawImage(renderedCanvas, 0, 0, 2048, 2048);
 
-            console.log('   ✅ Canvas renderizado con html2canvas');
+            console.log('   âœ… Canvas renderizado con html2canvas');
         } catch (error) {
-            console.error('   ❌ Error al renderizar con html2canvas:', error);
+            console.error('   âŒ Error al renderizar con html2canvas:', error);
             throw error;
         }
     }
@@ -921,23 +905,23 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     }
 
     private renderHTMLToCanvas(canvas: HTMLCanvasElement, ctx: CanvasRenderingContext2D, _htmlContent: string, screenName: string): void {
-        console.log(`   🎨 Renderizando contenido para: ${screenName}`);
+        console.log(`   ðŸŽ¨ Renderizando contenido para: ${screenName}`);
 
         // Limpiar canvas completamente
         ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-        // Escala para resolución 2048x2048 (el doble de 1024)
+        // Escala para resoluciÃ³n 2048x2048 (el doble de 1024)
         const scale = canvas.width / 1024;
 
         // MODO SIMPLE DE PRUEBA: texto grande y claro para validar que se vea algo
         const simpleTestMode = true; // cambia a false cuando quieras volver al contenido detallado
         if (simpleTestMode) {
-            console.log(`   🎨 MODO PRUEBA ACTIVADO para "${screenName}"`);
-            console.log(`   🔍 Comparando: "${screenName}" === "Plane_1"? ${screenName === 'Plane_1'}`);
-            console.log(`   🔍 Comparando: "${screenName}" === "Plane_2"? ${screenName === 'Plane_2'}`);
-            console.log(`   🔍 Comparando: "${screenName}" === "Plane_3"? ${screenName === 'Plane_3'}`);
+            console.log(`   ðŸŽ¨ MODO PRUEBA ACTIVADO para "${screenName}"`);
+            console.log(`   ðŸ” Comparando: "${screenName}" === "Plane_1"? ${screenName === 'Plane_1'}`);
+            console.log(`   ðŸ” Comparando: "${screenName}" === "Plane_2"? ${screenName === 'Plane_2'}`);
+            console.log(`   ðŸ” Comparando: "${screenName}" === "Plane_3"? ${screenName === 'Plane_3'}`);
 
-            // Fondo de color según pantalla con texto de ejemplo
+            // Fondo de color segÃºn pantalla con texto de ejemplo
             let bgColor, title, lines;
 
             if (screenName === 'Plane_1') {
@@ -945,15 +929,15 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 title = 'PROYECTOS';
                 lines = [
                     'E-Commerce Platform',
-                    'Angular • Node.js • MongoDB',
+                    'Angular â€¢ Node.js â€¢ MongoDB',
                     '',
                     'Dashboard Analytics',
-                    'React • D3.js • TypeScript',
+                    'React â€¢ D3.js â€¢ TypeScript',
                     '',
                     'Mobile App',
-                    'Flutter • Firebase'
+                    'Flutter â€¢ Firebase'
                 ];
-                console.log(`   🔴 Aplicando contenido PROYECTOS para Plane_1`);
+                console.log(`   ðŸ”´ Aplicando contenido PROYECTOS para Plane_1`);
             } else if (screenName === 'Plane_2') {
                 bgColor = '#134e5e'; // Verde azulado
                 title = 'SOBRE MI';
@@ -966,67 +950,67 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                     'por crear experiencias',
                     'web innovadoras',
                     '',
-                    '3+ años experiencia',
+                    '3+ aÃ±os experiencia',
                     '15+ proyectos'
                 ];
-                console.log(`   🟢 Aplicando contenido SOBRE MI para Plane_2`);
+                console.log(`   ðŸŸ¢ Aplicando contenido SOBRE MI para Plane_2`);
             } else if (screenName === 'Plane_3') {
-                bgColor = '#2c3e50'; // Azul grisáceo
+                bgColor = '#2c3e50'; // Azul grisÃ¡ceo
                 title = 'SKILLS';
                 lines = [
                     'Frontend:',
-                    'Angular • React • Vue.js',
-                    'TypeScript • Three.js',
+                    'Angular â€¢ React â€¢ Vue.js',
+                    'TypeScript â€¢ Three.js',
                     '',
                     'Backend:',
-                    'Node.js • Python • MongoDB',
+                    'Node.js â€¢ Python â€¢ MongoDB',
                     '',
                     'Contacto:',
                     'matias@developer.com',
                     'github.com/matias'
                 ];
-                console.log(`   🔵 Aplicando contenido SKILLS para Plane_3`);
+                console.log(`   ðŸ”µ Aplicando contenido SKILLS para Plane_3`);
             } else {
                 bgColor = '#FFFF00'; // AMARILLO
                 title = screenName;
                 lines = ['Nombre no reconocido'];
-                console.log(`   🟡 Nombre no coincide: "${screenName}"`);
+                console.log(`   ðŸŸ¡ Nombre no coincide: "${screenName}"`);
             }
 
             // Dibujar fondo
             ctx.fillStyle = bgColor;
             ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-            // Dibujar título
+            // Dibujar tÃ­tulo
             ctx.fillStyle = 'white';
             ctx.font = `bold ${100 * scale}px Arial`;
             ctx.textAlign = 'center';
             ctx.textBaseline = 'top';
             ctx.fillText(title, canvas.width / 2, 80 * scale);
 
-            // Dibujar línea debajo del título
+            // Dibujar lÃ­nea debajo del tÃ­tulo
             ctx.fillStyle = 'rgba(255, 255, 255, 0.5)';
             ctx.fillRect(canvas.width * 0.2, 220 * scale, canvas.width * 0.6, 4 * scale);
 
-            // Dibujar líneas de contenido
+            // Dibujar lÃ­neas de contenido
             ctx.font = `${50 * scale}px Arial`;
             ctx.fillStyle = 'white';
             let yPosition = 300 * scale;
 
             lines.forEach((line) => {
                 if (line === '') {
-                    yPosition += 40 * scale; // Espacio extra para líneas vacías
+                    yPosition += 40 * scale; // Espacio extra para lÃ­neas vacÃ­as
                 } else {
                     ctx.fillText(line, canvas.width / 2, yPosition);
                     yPosition += 70 * scale;
                 }
             });
 
-            console.log(`   ✅ Canvas de prueba dibujado con contenido para "${screenName}"`);
+            console.log(`   âœ… Canvas de prueba dibujado con contenido para "${screenName}"`);
             return;
         }
 
-        // Fondo con gradiente según la pantalla
+        // Fondo con gradiente segÃºn la pantalla
         let gradient;
         if (screenName === 'Plane_1') {
             gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
@@ -1045,7 +1029,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         ctx.fillStyle = gradient;
         ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-        console.log(`   ✅ Fondo aplicado para ${screenName}`);
+        console.log(`   âœ… Fondo aplicado para ${screenName}`);
 
         // Configurar propiedades de texto globales
         ctx.textAlign = 'center';
@@ -1056,15 +1040,15 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             // PROYECTOS
             ctx.fillStyle = 'white';
             ctx.font = `bold ${60 * scale}px Arial, sans-serif`;
-            ctx.fillText('📂 PROYECTOS', canvas.width / 2, 60 * scale);
+            ctx.fillText('ðŸ“‚ PROYECTOS', canvas.width / 2, 60 * scale);
 
-            console.log(`   📝 Dibujando título: PROYECTOS`);
+            console.log(`   ðŸ“ Dibujando tÃ­tulo: PROYECTOS`);
 
             // Proyectos
             const projects = [
-                { name: 'E-Commerce Platform', tech: 'Angular • Node.js', y: 180 },
-                { name: 'Dashboard Analytics', tech: 'React • D3.js', y: 380 },
-                { name: 'Mobile App', tech: 'Flutter • Firebase', y: 580 }
+                { name: 'E-Commerce Platform', tech: 'Angular â€¢ Node.js', y: 180 },
+                { name: 'Dashboard Analytics', tech: 'React â€¢ D3.js', y: 380 },
+                { name: 'Mobile App', tech: 'Flutter â€¢ Firebase', y: 580 }
             ];
 
             projects.forEach(proj => {
@@ -1080,15 +1064,15 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 ctx.textAlign = 'left';
                 ctx.fillText(proj.name, 80 * scale, y + 30 * scale);
 
-                // Tecnologías
+                // TecnologÃ­as
                 ctx.font = `${28 * scale}px Arial`;
                 ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
                 ctx.fillText(proj.tech, 80 * scale, y + 85 * scale);
             });
 
         } else if (screenName === 'Plane_2') {
-            // SOBRE MÍ
-            // Círculo avatar
+            // SOBRE MÃ
+            // CÃ­rculo avatar
             ctx.fillStyle = 'rgba(255, 255, 255, 0.2)';
             ctx.beginPath();
             ctx.arc(canvas.width / 2, 180 * scale, 80 * scale, 0, Math.PI * 2);
@@ -1097,21 +1081,21 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             // Emoji
             ctx.font = `${80 * scale}px Arial`;
             ctx.textAlign = 'center';
-            ctx.fillText('👨‍💻', canvas.width / 2, 140 * scale);
+            ctx.fillText('ðŸ‘¨â€ðŸ’»', canvas.width / 2, 140 * scale);
 
-            console.log(`   📝 Dibujando perfil`);
+            console.log(`   ðŸ“ Dibujando perfil`);
 
             // Nombre
             ctx.font = `bold ${70 * scale}px Arial`;
             ctx.fillStyle = 'white';
-            ctx.fillText('Matías Developer', canvas.width / 2, 320 * scale);
+            ctx.fillText('MatÃ­as Developer', canvas.width / 2, 320 * scale);
 
             // Rol
             ctx.font = `${40 * scale}px Arial`;
             ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
             ctx.fillText('Full Stack Developer', canvas.width / 2, 410 * scale);
 
-            // Descripción
+            // DescripciÃ³n
             ctx.font = `${28 * scale}px Arial`;
             ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
             const desc = 'Desarrollador apasionado por crear';
@@ -1126,16 +1110,16 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             ctx.fillRect(540 * scale, 640 * scale, 280 * scale, 60 * scale);
 
             ctx.fillStyle = 'white';
-            ctx.fillText('🎯 3+ años', 340 * scale, 670 * scale);
-            ctx.fillText('🚀 15+ proyectos', 680 * scale, 670 * scale);
+            ctx.fillText('ðŸŽ¯ 3+ aÃ±os', 340 * scale, 670 * scale);
+            ctx.fillText('ðŸš€ 15+ proyectos', 680 * scale, 670 * scale);
 
         } else if (screenName === 'Plane_3') {
             // SKILLS & CONTACTO
             ctx.fillStyle = 'white';
             ctx.font = `bold ${48 * scale}px Arial`;
-            ctx.fillText('🛠️ SKILLS', canvas.width / 2, 60 * scale);
+            ctx.fillText('ðŸ› ï¸ SKILLS', canvas.width / 2, 60 * scale);
 
-            console.log(`   📝 Dibujando skills`);
+            console.log(`   ðŸ“ Dibujando skills`);
 
             // Frontend Skills
             ctx.font = `bold ${45 * scale}px Arial`;
@@ -1180,9 +1164,9 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             // Contacto
             ctx.textAlign = 'left';
             ctx.font = `bold ${45 * scale}px Arial`;
-            ctx.fillText('📬 Contacto', 80 * scale, 680 * scale);
+            ctx.fillText('ðŸ“¬ Contacto', 80 * scale, 680 * scale);
 
-            const contacts = ['📧 matias@developer.com', '💼 linkedin.com/in/matias', '🐙 github.com/matias'];
+            const contacts = ['ðŸ“§ matias@developer.com', 'ðŸ’¼ linkedin.com/in/matias', 'ðŸ™ github.com/matias'];
             contacts.forEach((contact, i) => {
                 const y = 750 * scale + i * 80 * scale;
 
@@ -1196,11 +1180,11 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             });
         }
 
-        console.log(`   ✅ Contenido renderizado en canvas para: ${screenName}`);
+        console.log(`   âœ… Contenido renderizado en canvas para: ${screenName}`);
     }
 
     private findScreens(object: THREE.Object3D): void {
-        console.log('🖥️ BUSCANDO PANTALLAS...');
+        console.log('ðŸ–¥ï¸ BUSCANDO PANTALLAS...');
 
         const allMeshes: string[] = [];
         const planesFound: string[] = [];
@@ -1214,15 +1198,15 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 if (meshName.toLowerCase().includes('plane')) {
                     planesFound.push(meshName);
                     this.screenMeshes.push(child);
-                    console.log(`   ✅ Pantalla encontrada: "${child.name}"`);
-                    console.log(`      Posición:`, child.position);
-                    console.log(`      Posición mundial:`, child.getWorldPosition(new THREE.Vector3()));
-                    console.log(`      Tiene geometría:`, !!child.geometry);
+                    console.log(`   âœ… Pantalla encontrada: "${child.name}"`);
+                    console.log(`      PosiciÃ³n:`, child.position);
+                    console.log(`      PosiciÃ³n mundial:`, child.getWorldPosition(new THREE.Vector3()));
+                    console.log(`      Tiene geometrÃ­a:`, !!child.geometry);
                     console.log(`      Tiene material:`, !!child.material);
                     console.log(`      Visible:`, child.visible);
                     console.log(`      Parent:`, child.parent?.name || 'scene');
 
-                    // Información adicional del material
+                    // InformaciÃ³n adicional del material
                     if (child.material) {
                         const materials = Array.isArray(child.material) ? child.material : [child.material];
                         materials.forEach((mat: any) => {
@@ -1234,21 +1218,21 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             }
         });
 
-        console.log('═══════════════════════════════════════');
-        console.log('📋 TODOS LOS MESHES EN EL MODELO:');
+        console.log('â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•');
+        console.log('ðŸ“‹ TODOS LOS MESHES EN EL MODELO:');
         console.log(allMeshes);
-        console.log('═══════════════════════════════════════');
+        console.log('â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•');
 
         if (planesFound.length > 0) {
-            console.log('🎯 Planes encontrados:', planesFound);
+            console.log('ðŸŽ¯ Planes encontrados:', planesFound);
         }
 
         if (this.screenMeshes.length === 0) {
-            console.warn('   ⚠️ NO SE ENCONTRARON PANTALLAS');
-            console.warn('   💡 Meshes disponibles:', allMeshes.join(', '));
-            console.warn('   💡 ¿Cuál de estos meshes quieres usar como pantallas?');
+            console.warn('   âš ï¸ NO SE ENCONTRARON PANTALLAS');
+            console.warn('   ðŸ’¡ Meshes disponibles:', allMeshes.join(', '));
+            console.warn('   ðŸ’¡ Â¿CuÃ¡l de estos meshes quieres usar como pantallas?');
         } else {
-            console.log(`   🎯 Total de pantallas encontradas: ${this.screenMeshes.length}`);
+            console.log(`   ðŸŽ¯ Total de pantallas encontradas: ${this.screenMeshes.length}`);
         }
     }
 
@@ -1256,7 +1240,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private generatePlaneUVs(geometry: THREE.BufferGeometry): void {
         const positions = geometry.attributes['position'];
         if (!positions) {
-            console.error('No se pueden generar UVs: la geometría no tiene posiciones');
+            console.error('No se pueden generar UVs: la geometrÃ­a no tiene posiciones');
             return;
         }
 
@@ -1276,7 +1260,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         const sizeY = bbox.max.y - bbox.min.y;
         const sizeZ = bbox.max.z - bbox.min.z;
 
-        // Determinar qué ejes usar basándose en cuál dimensión es más pequeña (el plano)
+        // Determinar quÃ© ejes usar basÃ¡ndose en cuÃ¡l dimensiÃ³n es mÃ¡s pequeÃ±a (el plano)
         let uIndex: number, vIndex: number;
         if (sizeX < sizeY && sizeX < sizeZ) {
             // Plano YZ
@@ -1313,17 +1297,17 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             uvs[i * 2 + 1] = v;
         }
 
-        // Asignar los UVs a la geometría
+        // Asignar los UVs a la geometrÃ­a
         geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
 
-        console.log(`   📐 UVs generados: ${count} vértices`);
+        console.log(`   ðŸ“ UVs generados: ${count} vÃ©rtices`);
     }
 
     private createInteractivePlanesForMainScreen(screenMesh: THREE.Mesh): void {
-        console.log('🎯 Creando planos interactivos para la pantalla principal (MODO AJUSTE MANUAL)...');
+        console.log('ðŸŽ¯ Creando planos interactivos para la pantalla principal (MODO AJUSTE MANUAL)...');
 
         // --- Limpieza fuerte: eliminar cualquier plano interactivo previo de la escena ---
-        // (por si esta función se llama más de una vez o si quedaron meshes colgados)
+        // (por si esta funciÃ³n se llama mÃ¡s de una vez o si quedaron meshes colgados)
         const leftovers: THREE.Object3D[] = [];
         this.scene.traverse((obj) => {
             if (obj.name?.startsWith('interactive_li_')) {
@@ -1353,17 +1337,17 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         // Asegurar matrices
         screenMesh.updateMatrixWorld(true);
 
-        // --- Parámetros para iteración rápida
+        // --- ParÃ¡metros para iteraciÃ³n rÃ¡pida
         const DEBUG_OPACITY = 0.06;
         const SHOW_DEBUG_COLORS = false;
         const NORMAL_OFFSET = 0.02;
         const GLOBAL_SHIFT_FACTOR = 0.02; // Desplaza todos los planos
 
         // (alto > ancho)
-        const PLANE_WIDTH_FACTOR = 0.12; // antes 0.10, un poco más ancho
+        const PLANE_WIDTH_FACTOR = 0.12; // antes 0.10, un poco mÃ¡s ancho
         const PLANE_HEIGHT_FACTOR = 0.85;
 
-        // Separación vertical entre items: subimos un poco para que se noten separados
+        // SeparaciÃ³n vertical entre items: subimos un poco para que se noten separados
         const ITEM_SPACING_FACTOR = 0.11;
 
         const EXTRA_ROT_Z = 0;
@@ -1391,13 +1375,13 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         const screenRight = new THREE.Vector3(1, 0, 0).applyQuaternion(screenWorldQuat).normalize();
         const screenNormal = new THREE.Vector3(0, 0, 1).applyQuaternion(screenWorldQuat).normalize();
 
-        console.log('   📏 Screen world size approx:', { worldWidth, worldHeight });
+        console.log('   ðŸ“ Screen world size approx:', { worldWidth, worldHeight });
 
         const planeWidth = Math.max(0.001, worldWidth * PLANE_WIDTH_FACTOR);
         const planeHeight = Math.max(0.001, worldHeight * PLANE_HEIGHT_FACTOR);
 
         // Items (orden de arriba a abajo): EXACTAMENTE 5
-        // Para agregar otro ítem en el futuro, añade aquí otro objeto { name: 'nuevo', idx: 5, color: 0xff00ff }
+        // Para agregar otro Ã­tem en el futuro, aÃ±ade aquÃ­ otro objeto { name: 'nuevo', idx: 5, color: 0xff00ff }
         const liItems = [
             { name: 'projects', idx: 0, color: 0xff0000 },
             { name: 'skills', idx: 1, color: 0x00ff00 },
@@ -1407,7 +1391,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         ] as const;
 
         liItems.forEach((item) => {
-            // Guard: si por algún motivo ya existe un mesh con ese nombre, lo removemos antes.
+            // Guard: si por algÃºn motivo ya existe un mesh con ese nombre, lo removemos antes.
             const existing = this.scene.getObjectByName(`interactive_li_${item.name}`);
             if (existing) {
                 existing.removeFromParent();
@@ -1427,12 +1411,12 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             plane.name = `interactive_li_${item.name}`;
             plane.userData = { type: 'interactive_li', index: item.idx, label: item.name };
 
-            // Posición base: centro de pantalla + offset hacia afuera
+            // PosiciÃ³n base: centro de pantalla + offset hacia afuera
             const basePos = screenWorldPos.clone()
                 .add(screenNormal.clone().multiplyScalar(NORMAL_OFFSET))
                 .add(screenRight.clone().multiplyScalar(GLOBAL_SHIFT_FACTOR * worldHeight));
 
-            // Offset vertical: usamos screenRight para que se apilen uno debajo del otro (más separados)
+            // Offset vertical: usamos screenRight para que se apilen uno debajo del otro (mÃ¡s separados)
             const offset = (1 - item.idx) * (ITEM_SPACING_FACTOR * worldHeight);
             const pos = basePos.clone().add(screenRight.clone().multiplyScalar(offset));
 
@@ -1445,14 +1429,14 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             this.interactivePlanes.push(plane);
         });
 
-        console.log(`🎯 Planos interactivos en escena (debería ser 3): ${this.interactivePlanes.length}`);
+        console.log(`ðŸŽ¯ Planos interactivos en escena (deberÃ­a ser 3): ${this.interactivePlanes.length}`);
 
         // Chequeo extra: contar en escena por nombre
         let sceneCount = 0;
         this.scene.traverse((obj) => {
             if (obj.name?.startsWith('interactive_li_')) sceneCount++;
         });
-        console.log(`🎯 Conteo total en escena (interactive_li_*): ${sceneCount}`);
+        console.log(`ðŸŽ¯ Conteo total en escena (interactive_li_*): ${sceneCount}`);
     }
 
     private setupMouseEvents(): void {
@@ -1461,7 +1445,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         window.addEventListener('pointerdown', this.boundOnPointerDown);
         window.addEventListener('pointerup', this.boundOnPointerUp);
         window.addEventListener('pointercancel', this.boundOnPointerCancel);
-        console.log('🖱️📱 Event listeners de interacción (mouse y touch) configurados');
+        console.log('ðŸ–±ï¸ðŸ“± Event listeners de interacciÃ³n (mouse y touch) configurados');
     }
 
     private onPointerDown(event: PointerEvent): void {
@@ -1470,14 +1454,14 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
         // Evitar multi-touch accidental: si ya hay un puntero activo, ignorar secundarios
         if (this.activePointerId !== null) {
-            console.log('📱 Touch pointerdown ignorado (ya hay puntero activo):', event.pointerId);
+            console.log('ðŸ“± Touch pointerdown ignorado (ya hay puntero activo):', event.pointerId);
             return;
         }
 
         this.activePointerId = event.pointerId;
         this.pointerDownPos = { x: event.clientX, y: event.clientY };
         this.pointerDownTime = performance.now();
-        console.log('📱 Touch pointerdown registrado:', { id: event.pointerId, x: event.clientX, y: event.clientY });
+        console.log('ðŸ“± Touch pointerdown registrado:', { id: event.pointerId, x: event.clientX, y: event.clientY });
     }
 
     private onPointerUp(event: PointerEvent): void {
@@ -1491,35 +1475,35 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         const distance = Math.hypot(dx, dy);
         const duration = performance.now() - this.pointerDownTime;
 
-        console.log('📱 Touch pointerup recibido:', {
+        console.log('ðŸ“± Touch pointerup recibido:', {
             id: event.pointerId,
             distanciaPx: distance.toFixed(1),
             duracionMs: duration.toFixed(1)
         });
 
-        // Umbrales de Tap: distancia <= 10px y duración <= 300ms
+        // Umbrales de Tap: distancia <= 10px y duraciÃ³n <= 300ms
         if (distance <= 10 && duration <= 300) {
-            console.log('📱 ✅ Tap touch detectado. Ejecutando interacción...');
+            console.log('ðŸ“± âœ… Tap touch detectado. Ejecutando interacciÃ³n...');
             this.lastTouchTapTime = performance.now();
             this.executeInteractionAt(event.clientX, event.clientY, 'touch');
         } else {
-            console.log('📱 ❌ Gesto touch descartado como tap (movimiento excesivo o pulsación larga)');
+            console.log('ðŸ“± âŒ Gesto touch descartado como tap (movimiento excesivo o pulsaciÃ³n larga)');
         }
     }
 
     private onPointerCancel(event: PointerEvent): void {
         if (event.pointerId === this.activePointerId) {
-            console.log('📱 Touch pointercancel recibido para id:', event.pointerId);
+            console.log('ðŸ“± Touch pointercancel recibido para id:', event.pointerId);
             this.activePointerId = null;
         }
     }
 
     private onMouseClick(event: MouseEvent): void {
-        console.log('🖱️ Evento click recibido en window:', { clientX: event.clientX, clientY: event.clientY });
+        console.log('ðŸ–±ï¸ Evento click recibido en window:', { clientX: event.clientX, clientY: event.clientY });
 
-        // Si este click proviene de un tap táctil procesado recientemente (< 500ms), se descarta para evitar duplicados
+        // Si este click proviene de un tap tÃ¡ctil procesado recientemente (< 500ms), se descarta para evitar duplicados
         if (this.lastTouchTapTime > 0 && (performance.now() - this.lastTouchTapTime) < 500) {
-            console.log('⏭️ Click sintético ignorado (ya procesado por tap táctil)');
+            console.log('â­ï¸ Click sintÃ©tico ignorado (ya procesado por tap tÃ¡ctil)');
             return;
         }
 
@@ -1529,11 +1513,11 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private executeInteractionAt(clientX: number, clientY: number, source: 'mouse' | 'touch'): void {
         // Ignorar clicks si hay un modal abierto
         if (this.activeModal) {
-            console.log(`🚫 Interacción (${source}) ignorada - Modal abierto:`, this.activeModal);
+            console.log(`ðŸš« InteracciÃ³n (${source}) ignorada - Modal abierto:`, this.activeModal);
             return;
         }
 
-        console.log(`🎯 INTERACCIÓN DETECTADA [${source.toUpperCase()}] en (${clientX}, ${clientY}) - Probando raycasting...`);
+        console.log(`ðŸŽ¯ INTERACCIÃ“N DETECTADA [${source.toUpperCase()}] en (${clientX}, ${clientY}) - Probando raycasting...`);
 
         const canvas = this.canvasRef.nativeElement;
         const rect = canvas.getBoundingClientRect();
@@ -1543,26 +1527,26 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
         this.raycaster.setFromCamera(this.mouse, this.camera);
 
-        console.log('   📍 Posición normalizada:', { x: this.mouse.x, y: this.mouse.y });
-        console.log('   📹 Posición de la cámara:', this.camera.position);
-        console.log('   🎯 Ray origin:', this.raycaster.ray.origin);
-        console.log('   ➡️ Ray direction:', this.raycaster.ray.direction);
-        console.log('   🖥️ Pantallas disponibles:', this.screenMeshes.length);
-        console.log('   🎯 Planos interactivos disponibles:', this.interactivePlanes.length);
+        console.log('   ðŸ“ PosiciÃ³n normalizada:', { x: this.mouse.x, y: this.mouse.y });
+        console.log('   ðŸ“¹ PosiciÃ³n de la cÃ¡mara:', this.camera.position);
+        console.log('   ðŸŽ¯ Ray origin:', this.raycaster.ray.origin);
+        console.log('   âž¡ï¸ Ray direction:', this.raycaster.ray.direction);
+        console.log('   ðŸ–¥ï¸ Pantallas disponibles:', this.screenMeshes.length);
+        console.log('   ðŸŽ¯ Planos interactivos disponibles:', this.interactivePlanes.length);
 
         // Click sobre planos interactivos (LIs)
         const planeIntersects = this.raycaster.intersectObjects(this.interactivePlanes, false);
-        console.log('   ✨ Intersecciones con planos interactivos:', planeIntersects.length);
+        console.log('   âœ¨ Intersecciones con planos interactivos:', planeIntersects.length);
 
         if (planeIntersects.length > 0) {
             const clickedPlane = planeIntersects[0].object as THREE.Mesh;
             const label = clickedPlane.userData['label'];
 
-            console.log(`   🎯 Plano interactivo clickeado: ${clickedPlane.name}, label: "${label}"`);
+            console.log(`   ðŸŽ¯ Plano interactivo clickeado: ${clickedPlane.name}, label: "${label}"`);
 
             // Si es home, navegar a /home
             if (label === 'home') {
-                console.log(`   🏠 Navegando a /home`);
+                console.log(`   ðŸ  Navegando a /home`);
                 this.router.navigate(['']);
                 return;
             }
@@ -1576,62 +1560,62 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             };
 
             const modalName = label ? modalMap[label] : undefined;
-            console.log(`   📂 Label: "${label}", Modal Name: "${modalName}"`);
+            console.log(`   ðŸ“‚ Label: "${label}", Modal Name: "${modalName}"`);
 
             if (modalName) {
-                console.log(`   📂 Abriendo modal "${modalName}" para LI "${label}"`);
+                console.log(`   ðŸ“‚ Abriendo modal "${modalName}" para LI "${label}"`);
                 this.modalService.openModal(modalName);
             } else {
-                console.warn(`   ⚠️ No hay modal configurado para LI "${label}". Actualiza modalMap.`);
+                console.warn(`   âš ï¸ No hay modal configurado para LI "${label}". Actualiza modalMap.`);
             }
             return; // No seguimos probando pantallas
         }
 
-        // Probar intersección con TODOS los objetos de la escena
+        // Probar intersecciÃ³n con TODOS los objetos de la escena
         const allIntersects = this.raycaster.intersectObjects(this.scene.children, true);
-        console.log('   🌍 Intersecciones con TODA la escena:', allIntersects.length);
+        console.log('   ðŸŒ Intersecciones con TODA la escena:', allIntersects.length);
 
         if (allIntersects.length > 0) {
-            console.log('   ✅ Objetos detectados:');
+            console.log('   âœ… Objetos detectados:');
             allIntersects.slice(0, 5).forEach((intersect, i) => {
                 console.log(`      ${i + 1}. ${intersect.object.name || 'Sin nombre'} - distancia: ${intersect.distance.toFixed(2)}`);
             });
         }
 
-        // Probar intersección solo con las pantallas
+        // Probar intersecciÃ³n solo con las pantallas
         const screenIntersects = this.raycaster.intersectObjects(this.screenMeshes, true);
-        console.log('   🖥️ Intersecciones con pantallas:', screenIntersects.length);
+        console.log('   ðŸ–¥ï¸ Intersecciones con pantallas:', screenIntersects.length);
 
         if (screenIntersects.length > 0) {
             const clickedScreen = screenIntersects[0].object as THREE.Mesh;
-            console.log('   🎯 ¡PANTALLA DETECTADA!:', clickedScreen.name);
+            console.log('   ðŸŽ¯ Â¡PANTALLA DETECTADA!:', clickedScreen.name);
 
             // Mapear nombres de pantallas a modales
             const screenModalMap: Record<string, string> = {
                 'Plane_1': 'ship-modules',  // Ship Module Screen
                 'Plane_2': 'logs',          // Log Screen
-                'Plane_3': 'skills'         // Main Screen → Skills
+                'Plane_3': 'skills'         // Main Screen â†’ Skills
             };
 
             const modalName = screenModalMap[clickedScreen.name];
             if (modalName) {
-                console.log(`   📂 Abriendo modal "${modalName}" para pantalla "${clickedScreen.name}"`);
+                console.log(`   ðŸ“‚ Abriendo modal "${modalName}" para pantalla "${clickedScreen.name}"`);
                 this.modalService.openModal(modalName);
             } else {
-                console.warn('   ⚠️ No se encontró modal para la pantalla:', clickedScreen.name);
+                console.warn('   âš ï¸ No se encontrÃ³ modal para la pantalla:', clickedScreen.name);
             }
         } else {
-            console.log('   ❌ No se detectaron pantallas');
+            console.log('   âŒ No se detectaron pantallas');
 
-            // Mostrar información de las pantallas
-            console.log('   📋 Info de las pantallas:');
+            // Mostrar informaciÃ³n de las pantallas
+            console.log('   ðŸ“‹ Info de las pantallas:');
             this.screenMeshes.forEach((mesh, i) => {
                 const worldPos = new THREE.Vector3();
                 mesh.getWorldPosition(worldPos);
                 console.log(`      ${i + 1}. ${mesh.name}:`);
-                console.log(`         Posición mundial:`, worldPos);
+                console.log(`         PosiciÃ³n mundial:`, worldPos);
                 console.log(`         Visible:`, mesh.visible);
-                console.log(`         Tiene geometría:`, !!mesh.geometry);
+                console.log(`         Tiene geometrÃ­a:`, !!mesh.geometry);
             });
         }
     }
@@ -1642,14 +1626,14 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             return;
         }
 
-        // Convertir posición del mouse a coordenadas normalizadas (-1 a +1)
+        // Convertir posiciÃ³n del mouse a coordenadas normalizadas (-1 a +1)
         const canvas = this.canvasRef.nativeElement;
         const rect = canvas.getBoundingClientRect();
 
         this.mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
         this.mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
 
-        // Actualizar raycaster desde la cámara hacia el mouse
+        // Actualizar raycaster desde la cÃ¡mara hacia el mouse
         this.raycaster.setFromCamera(this.mouse, this.camera);
 
         // Hacer raycasting sobre los planos interactivos (ahora son objetos en la escena)
@@ -1658,16 +1642,16 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         if (planeIntersects.length > 0) {
             const intersectedPlane = planeIntersects[0].object as THREE.Mesh;
 
-            // Si es un plano diferente al que ya está en hover
+            // Si es un plano diferente al que ya estÃ¡ en hover
             if (this.hoveredPlane !== intersectedPlane) {
                 this.hoveredPlane = intersectedPlane;
                 this.updateMainScreenWithHover(intersectedPlane.userData['index']);
             }
 
-            // Cambiar cursor a pointer cuando estamos sobre un elemento interactivo del menú
+            // Cambiar cursor a pointer cuando estamos sobre un elemento interactivo del menÃº
             canvas.style.cursor = 'pointer';
         } else if (this.hoveredPlane !== null) {
-            // Si no hay hover sobre planos pero había uno activo
+            // Si no hay hover sobre planos pero habÃ­a uno activo
             this.hoveredPlane = null;
             this.updateMainScreenWithHover(-1); // Sin hover
 
@@ -1675,12 +1659,12 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             canvas.style.cursor = 'default';
         }
 
-        // Verificar intersecciones con las pantallas (recursivo = true para buscar en hijos también)
+        // Verificar intersecciones con las pantallas (recursivo = true para buscar en hijos tambiÃ©n)
         const intersects = this.raycaster.intersectObjects(this.screenMeshes, true);
 
         // Debug: mostrar info cada ciertos frames (reducir spam)
         if (Math.random() < 0.02) { // 2% de probabilidad
-            console.log('🖱️ Mouse Debug:', {
+            console.log('ðŸ–±ï¸ Mouse Debug:', {
                 normalized: { x: this.mouse.x.toFixed(2), y: this.mouse.y.toFixed(2) },
                 screenMeshes: this.screenMeshes.length,
                 intersects: intersects.length,
@@ -1689,34 +1673,34 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             });
 
             if (intersects.length > 0) {
-                console.log('   🎯 INTERSECCIÓN DETECTADA:', intersects[0].object.name, 'distancia:', intersects[0].distance);
+                console.log('   ðŸŽ¯ INTERSECCIÃ“N DETECTADA:', intersects[0].object.name, 'distancia:', intersects[0].distance);
             }
         }
 
         if (intersects.length > 0) {
             const intersectedScreen = intersects[0].object as THREE.Mesh;
 
-            // Si es una pantalla diferente a la que ya está en hover
+            // Si es una pantalla diferente a la que ya estÃ¡ en hover
             if (this.hoveredScreen !== intersectedScreen) {
-                console.log(`🎯 ✅ Hover detectado en: ${intersectedScreen.name}`);
+                console.log(`ðŸŽ¯ âœ… Hover detectado en: ${intersectedScreen.name}`);
                 this.hoveredScreen = intersectedScreen;
                 this.focusOnScreen(intersectedScreen);
             }
 
             // Cambiar cursor a pointer cuando estamos sobre otras pantallas (NO la main screen)
-            // Para la main screen, el cursor solo cambia cuando está sobre los elementos interactivos del menú
+            // Para la main screen, el cursor solo cambia cuando estÃ¡ sobre los elementos interactivos del menÃº
             if (intersectedScreen.name !== 'Plane_3') {
                 canvas.style.cursor = 'pointer';
             }
         } else {
-            // Si no hay hover y había una pantalla seleccionada
+            // Si no hay hover y habÃ­a una pantalla seleccionada
             if (this.hoveredScreen !== null) {
-                console.log(`👋 Hover perdido, volviendo a posición original`);
+                console.log(`ðŸ‘‹ Hover perdido, volviendo a posiciÃ³n original`);
                 this.hoveredScreen = null;
                 this.returnToOriginalPosition();
             }
 
-            // Restaurar cursor solo si no estamos sobre elementos interactivos del menú
+            // Restaurar cursor solo si no estamos sobre elementos interactivos del menÃº
             if (this.hoveredPlane === null) {
                 canvas.style.cursor = 'default';
             }
@@ -1724,38 +1708,38 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     }
 
     private focusOnScreen(screen: THREE.Mesh): void {
-        console.log(`📹 Enfocando en pantalla: ${screen.name}`);
+        console.log(`ðŸ“¹ Enfocando en pantalla: ${screen.name}`);
 
-        // Obtener posición mundial de la pantalla
+        // Obtener posiciÃ³n mundial de la pantalla
         const screenWorldPosition = new THREE.Vector3();
         screen.getWorldPosition(screenWorldPosition);
 
-        console.log('   Posición de la pantalla:', screenWorldPosition);
-        console.log('   Posición original de cámara:', this.originalCameraPosition);
+        console.log('   PosiciÃ³n de la pantalla:', screenWorldPosition);
+        console.log('   PosiciÃ³n original de cÃ¡mara:', this.originalCameraPosition);
 
-        // Calcular el vector DESDE la cámara HACIA la pantalla
+        // Calcular el vector DESDE la cÃ¡mara HACIA la pantalla
         const directionToScreen = new THREE.Vector3();
         directionToScreen.subVectors(screenWorldPosition, this.originalCameraPosition).normalize();
 
-        console.log('   Dirección hacia la pantalla:', directionToScreen);
+        console.log('   DirecciÃ³n hacia la pantalla:', directionToScreen);
 
-        // Hacer un pequeño acercamiento en esa dirección (HACIA ADELANTE)
+        // Hacer un pequeÃ±o acercamiento en esa direcciÃ³n (HACIA ADELANTE)
         const zoomDistance = 0.3; // Solo 0.3 unidades hacia adelante
         this.targetCameraPosition.copy(this.originalCameraPosition).add(
             directionToScreen.multiplyScalar(zoomDistance)
         );
 
-        // Mantener el mismo target (no cambiar hacia dónde mira)
+        // Mantener el mismo target (no cambiar hacia dÃ³nde mira)
         this.targetControlsTarget.copy(this.originalControlsTarget);
 
         this.isAnimatingCamera = true;
-        console.log('   📹 Nueva posición de cámara:', this.targetCameraPosition);
-        console.log('   🎯 Target (sin cambios):', this.targetControlsTarget);
-        console.log('   📏 Distancia de acercamiento:', zoomDistance);
+        console.log('   ðŸ“¹ Nueva posiciÃ³n de cÃ¡mara:', this.targetCameraPosition);
+        console.log('   ðŸŽ¯ Target (sin cambios):', this.targetControlsTarget);
+        console.log('   ðŸ“ Distancia de acercamiento:', zoomDistance);
     }
 
     private returnToOriginalPosition(): void {
-        console.log('📹 Volviendo a posición original');
+        console.log('ðŸ“¹ Volviendo a posiciÃ³n original');
         this.targetCameraPosition.copy(this.originalCameraPosition);
         this.targetControlsTarget.copy(this.originalControlsTarget);
         this.isAnimatingCamera = true;
@@ -1767,7 +1751,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         if (this.isPreRenderingTextures) return;
         this.isPreRenderingTextures = true;
 
-        console.log('🎨 Pre-renderizando texturas de hover...');
+        console.log('ðŸŽ¨ Pre-renderizando texturas de hover...');
 
         const items = ['PROJECTS', 'SKILLS', 'ABOUT', 'CONTACT', 'EXIT'];
 
@@ -1784,11 +1768,11 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             texture.rotation = -Math.PI / 2;
             texture.center.set(0.5, 0.5);
             this.hoverTextures.set(hoveredIndex, texture);
-            console.log(`   ✅ Textura pre-renderizada para index: ${hoveredIndex}`);
+            console.log(`   âœ… Textura pre-renderizada para index: ${hoveredIndex}`);
         }
 
         this.isPreRenderingTextures = false;
-        console.log('✅ Todas las texturas de hover pre-renderizadas');
+        console.log('âœ… Todas las texturas de hover pre-renderizadas');
     }
 
     private async renderMainScreenCanvas(hoveredIndex: number): Promise<HTMLCanvasElement> {
@@ -1866,25 +1850,25 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         const texture = this.hoverTextures.get(hoveredIndex);
 
         if (texture) {
-            // Actualización instantánea usando textura pre-renderizada
+            // ActualizaciÃ³n instantÃ¡nea usando textura pre-renderizada
             const mainScreen = this.screenMeshes.find(m => m.name === 'Plane_3');
             if (mainScreen && mainScreen.material instanceof THREE.MeshBasicMaterial) {
                 mainScreen.material.map = texture;
                 mainScreen.material.needsUpdate = true;
             }
         } else if (!this.isPreRenderingTextures) {
-            // Si aún no están pre-renderizadas, hacerlo ahora (fallback)
-            console.log('⚠️ Texturas no pre-renderizadas, renderizando ahora...');
+            // Si aÃºn no estÃ¡n pre-renderizadas, hacerlo ahora (fallback)
+            console.log('âš ï¸ Texturas no pre-renderizadas, renderizando ahora...');
             this.updateMainScreenWithHoverLegacy(hoveredIndex);
         }
     }
 
     private updateMainScreenWithHoverLegacy(hoveredIndex: number): void {
-        // Versión legacy (lenta) como fallback
+        // VersiÃ³n legacy (lenta) como fallback
         if (this.isUpdatingHover) return;
         this.isUpdatingHover = true;
 
-        console.log(`🎨 Actualizando pantalla con hover en index: ${hoveredIndex}`);
+        console.log(`ðŸŽ¨ Actualizando pantalla con hover en index: ${hoveredIndex}`);
 
         // Crear un contenedor temporal en el DOM
         const hostElement = document.createElement('div');
@@ -1946,7 +1930,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 if (texture) {
                     texture.image = canvas;
                     texture.needsUpdate = true;
-                    console.log(`   ✅ Textura actualizada`);
+                    console.log(`   âœ… Textura actualizada`);
                 }
             }
 
@@ -1954,7 +1938,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             document.body.removeChild(hostElement);
             this.isUpdatingHover = false;
         }).catch(error => {
-            console.error('   ❌ Error al renderizar hover:', error);
+            console.error('   âŒ Error al renderizar hover:', error);
             document.body.removeChild(hostElement);
             this.isUpdatingHover = false;
         });
@@ -1963,15 +1947,15 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private updateCameraAnimation(): void {
         if (!this.isAnimatingCamera) return;
 
-        const lerpFactor = 0.05; // Velocidad de la animación (más bajo = más suave)
+        const lerpFactor = 0.05; // Velocidad de la animaciÃ³n (mÃ¡s bajo = mÃ¡s suave)
 
-        // Interpolar posición de la cámara
+        // Interpolar posiciÃ³n de la cÃ¡mara
         this.camera.position.lerp(this.targetCameraPosition, lerpFactor);
 
         // Interpolar target de los controles
         this.controls.target.lerp(this.targetControlsTarget, lerpFactor);
 
-        // Verificar si llegamos al destino (con un pequeño margen de error)
+        // Verificar si llegamos al destino (con un pequeÃ±o margen de error)
         const distanceToTarget = this.camera.position.distanceTo(this.targetCameraPosition);
         const targetDistance = this.controls.target.distanceTo(this.targetControlsTarget);
 
@@ -1980,7 +1964,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             this.camera.position.copy(this.targetCameraPosition);
             this.controls.target.copy(this.targetControlsTarget);
             this.isAnimatingCamera = false;
-            console.log('   ✅ Animación completada');
+            console.log('   âœ… AnimaciÃ³n completada');
         }
     }
 
@@ -2006,19 +1990,19 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 });
             }
         });
-        console.log('📹 Cámaras disponibles en el modelo:', cameras.length);
+        console.log('ðŸ“¹ CÃ¡maras disponibles en el modelo:', cameras.length);
         cameras.forEach((cam, index) => {
-            console.log(`   ${index + 1}. "${cam.name}" en posición:`, cam.position);
+            console.log(`   ${index + 1}. "${cam.name}" en posiciÃ³n:`, cam.position);
         });
     }
 
     private listAllObjects(object: THREE.Object3D): void {
-        console.log('🔍 OBJETOS EN EL MODELO:');
-        console.log('═══════════════════════════════════════');
+        console.log('ðŸ” OBJETOS EN EL MODELO:');
+        console.log('â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•');
         object.traverse((child) => {
             if (child instanceof THREE.Mesh) {
-                console.log(`📦 Mesh: "${child.name || 'Sin nombre'}"`);
-                console.log(`   Geometría: ${child.geometry.type}`);
+                console.log(`ðŸ“¦ Mesh: "${child.name || 'Sin nombre'}"`);
+                console.log(`   GeometrÃ­a: ${child.geometry.type}`);
 
                 if (child.material) {
                     const material = Array.isArray(child.material) ? child.material[0] : child.material;
@@ -2026,24 +2010,24 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
                     // Verificar si tiene textura
                     if ('map' in material && material.map) {
-                        console.log(`   ✅ Tiene textura (map)`);
+                        console.log(`   âœ… Tiene textura (map)`);
                     }
                     if ('emissiveMap' in material && material.emissiveMap) {
-                        console.log(`   ✅ Tiene emissiveMap`);
+                        console.log(`   âœ… Tiene emissiveMap`);
                     }
                 }
             }
         });
-        console.log('═══════════════════════════════════════');
+        console.log('â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•â•');
     }
 
     private setupVideoTextures(object: THREE.Object3D): void {
-        console.log('🎥 CONFIGURANDO VIDEO TEXTURES...');
-        console.log('🔍 Buscando objeto "Sphere"...');
+        console.log('ðŸŽ¥ CONFIGURANDO VIDEO TEXTURES...');
+        console.log('ðŸ” Buscando objeto "Sphere"...');
 
         object.traverse((child) => {
             if (child instanceof THREE.Mesh && child.name === 'Sphere') {
-                console.log('✅ ¡Objeto "Sphere" encontrado!');
+                console.log('âœ… Â¡Objeto "Sphere" encontrado!');
 
                 const materials = Array.isArray(child.material) ? child.material : [child.material];
 
@@ -2055,11 +2039,11 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
                     textureProperties.forEach(propName => {
                         if (material[propName]) {
-                            console.log(`   ✅ Encontrada textura en propiedad: ${propName}`);
+                            console.log(`   âœ… Encontrada textura en propiedad: ${propName}`);
 
                             // Aplicar video directamente
                             const videoUrl = '/assets/space.mp4';
-                            console.log(`   🎬 Aplicando video: ${videoUrl}`);
+                            console.log(`   ðŸŽ¬ Aplicando video: ${videoUrl}`);
                             this.videosRequired++;  // Contar video requerido
                             this.replaceTextureWithVideo(material, propName, videoUrl, child.name);
                         }
@@ -2068,12 +2052,12 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             }
         });
 
-        console.log(`🎥 Configuración de video completada. Videos requeridos: ${this.videosRequired}`);
+        console.log(`ðŸŽ¥ ConfiguraciÃ³n de video completada. Videos requeridos: ${this.videosRequired}`);
     }
 
     private _getVideoUrlFromImage(imageUrl: string): string | null {
         // Si la imagen viene del modelo empaquetado, intentar con un video en assets
-        // Puedes personalizar esto según el nombre de tu archivo de video
+        // Puedes personalizar esto segÃºn el nombre de tu archivo de video
 
         // Intentar extraer el nombre del archivo
         const urlParts = imageUrl.split('/');
@@ -2096,7 +2080,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     }
 
     private replaceTextureWithVideo(material: any, propName: string, videoUrl: string, meshName: string): void {
-        console.log(`   📹 Creando elemento de video...`);
+        console.log(`   ðŸ“¹ Creando elemento de video...`);
 
         const video = document.createElement('video');
         video.src = videoUrl;
@@ -2109,28 +2093,28 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         // Guardar referencia al video
         this.videos.push(video);
 
-        console.log(`   📹 Video configurado: loop=${video.loop}, muted=${video.muted}`);
+        console.log(`   ðŸ“¹ Video configurado: loop=${video.loop}, muted=${video.muted}`);
 
-        // Intentar reproducir cuando esté listo
+        // Intentar reproducir cuando estÃ© listo
         video.addEventListener('loadeddata', () => {
-            console.log(`   ✅ ¡Video cargado exitosamente!`);
-            console.log(`   ℹ️  Duración: ${video.duration.toFixed(2)}s, Tamaño: ${video.videoWidth}x${video.videoHeight}`);
+            console.log(`   âœ… Â¡Video cargado exitosamente!`);
+            console.log(`   â„¹ï¸  DuraciÃ³n: ${video.duration.toFixed(2)}s, TamaÃ±o: ${video.videoWidth}x${video.videoHeight}`);
 
             this.videosLoaded++;  // Incrementar contador de videos cargados
-            console.log(`   📊 Videos cargados: ${this.videosLoaded}/${this.videosRequired}`);
+            console.log(`   ðŸ“Š Videos cargados: ${this.videosLoaded}/${this.videosRequired}`);
 
             video.play().then(() => {
-                console.log(`   ▶️ ¡VIDEO REPRODUCIÉNDOSE EN "${meshName}"!`);
+                console.log(`   â–¶ï¸ Â¡VIDEO REPRODUCIÃ‰NDOSE EN "${meshName}"!`);
             }).catch((error) => {
-                console.warn(`   ⚠️ Autoplay bloqueado:`, error.message);
-                console.log(`   💡 Haz clic en la pantalla para iniciar la reproducción`);
+                console.warn(`   âš ï¸ Autoplay bloqueado:`, error.message);
+                console.log(`   ðŸ’¡ Haz clic en la pantalla para iniciar la reproducciÃ³n`);
 
                 // Agregar listener para reproducir con clic del usuario
                 const playOnClick = () => {
-                    console.log('   🖱️ Click detectado, iniciando video...');
+                    console.log('   ðŸ–±ï¸ Click detectado, iniciando video...');
                     video.play().then(() => {
-                        console.log('   ▶️ ¡Video iniciado!');
-                    }).catch(e => console.error('   ❌ Error al reproducir:', e));
+                        console.log('   â–¶ï¸ Â¡Video iniciado!');
+                    }).catch(e => console.error('   âŒ Error al reproducir:', e));
                 };
 
                 document.addEventListener('click', playOnClick, { once: true });
@@ -2138,17 +2122,17 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         });
 
         video.addEventListener('error', (e) => {
-            console.error(`   ❌ ERROR al cargar video desde ${videoUrl}`);
-            console.error(`   ❌ Detalles:`, e);
-            console.log(`   💡 Verifica que el archivo existe en: portfolio/src/assets/space.mp4`);
+            console.error(`   âŒ ERROR al cargar video desde ${videoUrl}`);
+            console.error(`   âŒ Detalles:`, e);
+            console.log(`   ðŸ’¡ Verifica que el archivo existe en: portfolio/src/assets/space.mp4`);
         });
 
         video.addEventListener('playing', () => {
-            console.log(`   ▶️ El video está reproduciéndose ahora`);
+            console.log(`   â–¶ï¸ El video estÃ¡ reproduciÃ©ndose ahora`);
         });
 
         // Cargar el video
-        console.log(`   📥 Cargando video desde: ${videoUrl}`);
+        console.log(`   ðŸ“¥ Cargando video desde: ${videoUrl}`);
         video.load();
 
         // Crear textura de video
@@ -2165,37 +2149,37 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             videoTexture.repeat.copy(originalTexture.repeat);
             videoTexture.offset.copy(originalTexture.offset);
             videoTexture.rotation = originalTexture.rotation;
-            console.log(`   📋 Propiedades copiadas de textura original`);
+            console.log(`   ðŸ“‹ Propiedades copiadas de textura original`);
         }
 
         // Reemplazar la textura
         material[propName] = videoTexture;
         material.needsUpdate = true;
 
-        console.log(`   ✅ Textura "${propName}" REEMPLAZADA con VideoTexture`);
-        console.log(`   🎬 El video debería empezar a reproducirse pronto...`);
+        console.log(`   âœ… Textura "${propName}" REEMPLAZADA con VideoTexture`);
+        console.log(`   ðŸŽ¬ El video deberÃ­a empezar a reproducirse pronto...`);
     }
 
     private applyControlRestrictions(): void {
-        console.log('🔒 Aplicando restricciones a los controles...');
+        console.log('ðŸ”’ Aplicando restricciones a los controles...');
 
-        // Calcular distancia actual desde la cámara al target
+        // Calcular distancia actual desde la cÃ¡mara al target
         const currentDistance = this.camera.position.distanceTo(this.controls.target);
-        console.log('   📏 Distancia actual al target:', currentDistance.toFixed(3));
+        console.log('   ðŸ“ Distancia actual al target:', currentDistance.toFixed(3));
 
-        // Calcular los ángulos actuales de la cámara respecto al target
+        // Calcular los Ã¡ngulos actuales de la cÃ¡mara respecto al target
         const offset = new THREE.Vector3();
         offset.copy(this.camera.position).sub(this.controls.target);
 
-        // Ángulo polar (vertical): ángulo desde el eje Y positivo
+        // Ãngulo polar (vertical): Ã¡ngulo desde el eje Y positivo
         const currentPolarAngle = Math.atan2(Math.sqrt(offset.x * offset.x + offset.z * offset.z), offset.y);
 
-        // Ángulo azimutal (horizontal): ángulo en el plano XZ
+        // Ãngulo azimutal (horizontal): Ã¡ngulo en el plano XZ
         const currentAzimuthalAngle = Math.atan2(offset.x, offset.z);
 
-        console.log('   📐 Ángulos actuales:');
-        console.log('      Polar (vertical):', (currentPolarAngle * 180 / Math.PI).toFixed(2), '°');
-        console.log('      Azimutal (horizontal):', (currentAzimuthalAngle * 180 / Math.PI).toFixed(2), '°');
+        console.log('   ðŸ“ Ãngulos actuales:');
+        console.log('      Polar (vertical):', (currentPolarAngle * 180 / Math.PI).toFixed(2), 'Â°');
+        console.log('      Azimutal (horizontal):', (currentAzimuthalAngle * 180 / Math.PI).toFixed(2), 'Â°');
 
         // Restricciones de zoom - muy limitadas
         this.controls.enableZoom = true;
@@ -2208,42 +2192,42 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         this.controls.panSpeed = 0.05; // Paneo muy muy lento
         this.controls.screenSpacePanning = true;
 
-        // Restricciones de rotación vertical (arriba/abajo) - RELATIVAS a la posición actual
-        const polarRange = 0.03; // ±0.05 radianes = ±2.86 grados
+        // Restricciones de rotaciÃ³n vertical (arriba/abajo) - RELATIVAS a la posiciÃ³n actual
+        const polarRange = 0.03; // Â±0.05 radianes = Â±2.86 grados
         this.controls.minPolarAngle = currentPolarAngle - polarRange;
         this.controls.maxPolarAngle = currentPolarAngle + polarRange;
 
-        // Restricciones de rotación horizontal (izquierda/derecha) - RELATIVAS a la posición actual
-        const azimuthalRange = 0.02; // ±0.1 radianes = ±5.73 grados
+        // Restricciones de rotaciÃ³n horizontal (izquierda/derecha) - RELATIVAS a la posiciÃ³n actual
+        const azimuthalRange = 0.02; // Â±0.1 radianes = Â±5.73 grados
         this.controls.minAzimuthAngle = currentAzimuthalAngle - azimuthalRange;
         this.controls.maxAzimuthAngle = currentAzimuthalAngle + azimuthalRange;
 
-        // Velocidad de rotación muy lenta
+        // Velocidad de rotaciÃ³n muy lenta
         this.controls.rotateSpeed = 0.15;
 
-        console.log('   ✅ Restricciones aplicadas RELATIVAS a la posición actual:');
+        console.log('   âœ… Restricciones aplicadas RELATIVAS a la posiciÃ³n actual:');
         console.log('      Zoom: desde', this.controls.minDistance.toFixed(3), 'hasta', this.controls.maxDistance.toFixed(3));
-        console.log('      Rotación vertical: ±2.86°');
-        console.log('      Rotación horizontal: ±5.73°');
+        console.log('      RotaciÃ³n vertical: Â±2.86Â°');
+        console.log('      RotaciÃ³n horizontal: Â±5.73Â°');
         console.log('      Velocidades: zoom=0.2, pan=0.05, rotate=0.15');
     }
 
     private animate(): void {
         this.animationId = requestAnimationFrame(() => this.animate());
-        this.updateCameraAnimation(); // Actualizar animación de cámara
+        this.updateCameraAnimation(); // Actualizar animaciÃ³n de cÃ¡mara
 
-        // Registrar el tiempo del primer frame pero no marcar como renderizado todavía
+        // Registrar el tiempo del primer frame pero no marcar como renderizado todavÃ­a
         if (!this.firstFrameTime) {
             this.firstFrameTime = performance.now();
-            console.log('🎬 Primer frame detectado, esperando 1.5s para optimización de Three.js...');
+            console.log('ðŸŽ¬ Primer frame detectado, esperando 1.5s para optimizaciÃ³n de Three.js...');
         }
 
-        // Marcar como renderizado 1.5s después del primer frame
+        // Marcar como renderizado 1.5s despuÃ©s del primer frame
         if (this.firstFrameTime && !this.firstFrameRendered) {
             const timeSinceFirstFrame = performance.now() - this.firstFrameTime;
             if (timeSinceFirstFrame > 1500) {
                 this.firstFrameRendered = true;
-                console.log('✅ Renderizado completamente optimizado (1.5s después del primer frame)');
+                console.log('âœ… Renderizado completamente optimizado (1.5s despuÃ©s del primer frame)');
             }
         }
 
@@ -2291,12 +2275,12 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         const textBright = '#e6edf3';
         const cx = w / 2;
 
-        // ── Ancho seguro visible del panel (zona UV mapeada al mesh) ──
+        // â”€â”€ Ancho seguro visible del panel (zona UV mapeada al mesh) â”€â”€
         const safeLeft  = cx - 260;
         const safeRight = cx + 260;
         const contentW  = safeRight - safeLeft;
 
-        // ── Topbar (siempre visible) ──
+        // â”€â”€ Topbar (siempre visible) â”€â”€
         ctx.textAlign = 'center';
         ctx.font = 'bold 40px monospace';
         ctx.fillStyle = grayDim;
@@ -2320,7 +2304,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         const gap      = 16;
         const textMaxW = contentW - arrowW - gap - statusW - gap;
 
-        // Helper para renderizar una lista de entries (misma estética Boot Sequence)
+        // Helper para renderizar una lista de entries (misma estÃ©tica Boot Sequence)
         const renderEntryList = (
             list: Array<{ text: string; status: 'ok' | 'pending'; addedAt?: number }>,
             startY: number,
@@ -2340,7 +2324,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
                 ctx.font = '42px monospace';
                 ctx.fillStyle = grayDim;
-                ctx.fillText('→', safeLeft, y + offsetY);
+                ctx.fillText('â†’', safeLeft, y + offsetY);
 
                 ctx.font = '38px monospace';
                 ctx.fillStyle = gray;
@@ -2363,7 +2347,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             return y;
         };
 
-        // ── Sección Boot Sequence (siempre visible) ──
+        // â”€â”€ SecciÃ³n Boot Sequence (siempre visible) â”€â”€
         ctx.textAlign = 'center';
         ctx.font = '34px monospace';
         ctx.fillStyle = grayDim;
@@ -2373,7 +2357,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         let y = renderEntryList(this.logScreenEntries, 460, 8);
 
         if (this.interactionEntries.length <= 1) {
-            // ── Vista: identidad + system ready ──
+            // â”€â”€ Vista: identidad + system ready â”€â”€
             y += 40;
             ctx.strokeStyle = 'rgba(139, 148, 158, 0.15)';
             ctx.lineWidth = 4;
@@ -2411,7 +2395,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             }
 
         } else {
-            // ── Vista: Interaction Logs (sin identidad ni system ready) ──
+            // â”€â”€ Vista: Interaction Logs (sin identidad ni system ready) â”€â”€
             y += 40;
             ctx.strokeStyle = 'rgba(139, 148, 158, 0.15)';
             ctx.lineWidth = 4;
