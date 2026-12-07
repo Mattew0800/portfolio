@@ -1,7 +1,8 @@
-﻿:host {
+:host {
   display: block;
   width: 100%;
   height: 100vh;
+  height: 100dvh; // dvh: excluye barras del navegador en mobile
   margin: 0;
   padding: 0;
   background: #000;

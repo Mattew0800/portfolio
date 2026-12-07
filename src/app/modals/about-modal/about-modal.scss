@@ -659,6 +659,125 @@ $ease-in-out:   cubic-bezier(0.25, 0.46, 0.45, 0.94);
   .cv-btn          { font-size: 10px; letter-spacing: 2px; padding: 11px 20px; }
 }
 
+// ─────────────────────────────────────────────────────────────────
+// MOBILE LANDSCAPE — diseñado para 360–932 × 360–430 landscape
+// ─────────────────────────────────────────────────────────────────
+@media (max-height: 500px) and (orientation: landscape) {
+
+  // Contenedor raíz: padding mínimo, sin min-height fija
+  .about {
+    padding: 12px 20px 12px;
+    min-height: unset;
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  // Header: compacto, en fila
+  .about__header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+  }
+
+  .section-tag { margin-bottom: 2px; font-size: 8px; }
+
+  .section-title {
+    font-size: clamp(14px, 3vw, 20px);
+    letter-spacing: 4px;
+  }
+
+  .header-meta { font-size: 8px; }
+
+  // Grid: dos columnas en landscape para aprovechar el ancho
+  .about__grid {
+    grid-template-columns: 160px 1fr;
+    gap: 16px;
+  }
+
+  // Columna izquierda: más estrecha
+  .col-left {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  // Marco de foto: más pequeño
+  .photo-frame {
+    width: 100%;
+  }
+
+  .photo-frame__img-wrap {
+    aspect-ratio: 3 / 3.5;
+  }
+
+  .photo-frame__footer {
+    padding: 6px 4px 7px;
+    font-size: 8px;
+  }
+
+  // Columna derecha: scroll independiente si es necesario
+  .col-right {
+    overflow-y: auto;
+  }
+
+  // Bio: más compacto
+  .bio {
+    margin-bottom: 12px;
+  }
+
+  .bio__tag {
+    margin-bottom: 6px;
+    font-size: 8px;
+  }
+
+  .bio__text {
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  // Divisor
+  .divider {
+    margin-bottom: 12px;
+  }
+
+  // Timeline: compacta
+  .timeline {
+    margin-bottom: 12px;
+  }
+
+  .timeline__tag {
+    margin-bottom: 10px;
+    font-size: 8px;
+  }
+
+  .timeline__entry {
+    grid-template-columns: 36px 12px 1fr auto;
+    gap: 8px;
+    padding: 6px 0;
+  }
+
+  .timeline__year  { font-size: 9px; }
+  .timeline__title { font-size: 10px; }
+  .timeline__place { font-size: 9px; }
+  .timeline__badge { font-size: 7px; padding: 2px 4px; }
+
+  // CV section
+  .cv-section { gap: 8px; }
+  .cv-section__tag { font-size: 8px; }
+
+  .cv-btn {
+    font-size: 10px;
+    letter-spacing: 2px;
+    padding: 8px 16px;
+  }
+
+  // HUD decorativo: ocultar en mobile landscape para no tapar contenido
+  .hud { display: none; }
+  .sys-bar { display: none; }
+}
+
 #photo_role{
   color: $cyan;
 }

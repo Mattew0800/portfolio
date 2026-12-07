@@ -226,3 +226,74 @@ $font: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
   .boot-panel { max-width: 100%; }
   .boot-identity__name { letter-spacing: 4px; }
 }
+
+// ─────────────────────────────────────────────────────────────────
+// MOBILE LANDSCAPE — diseñado para 360–932 × 360–430 landscape
+// ─────────────────────────────────────────────────────────────────
+@media (max-height: 500px) and (orientation: landscape) {
+
+  // Boot screen: padding mínimo, scroll vertical
+  .boot-screen {
+    padding: 16px 16px;
+  }
+
+  // Panel: ancho máximo más grande para aprovechar el ancho
+  .boot-panel {
+    max-width: 100%;
+  }
+
+  // Top bar: más compacto
+  .boot-panel__topbar {
+    margin-bottom: 16px;
+    padding: 0 16px 10px;
+  }
+
+  .boot-panel__topbar-label { font-size: 9px; letter-spacing: 2px; }
+
+  // Section label
+  .boot-panel__section-label {
+    font-size: 9px;
+    letter-spacing: 3px;
+    margin-bottom: 16px;
+    margin-left: 16px;
+    margin-right: 16px;
+    width: calc(100% - 32px);
+  }
+
+  // Log lines: más compactas
+  .boot-logs { padding: 0 16px; }
+
+  .boot-log {
+    padding: 6px 0;
+    gap: 8px;
+
+    &__text   { font-size: 11px; }
+    &__status { font-size: 9px; letter-spacing: 2px; }
+    &__arrow  { font-size: 11px; }
+  }
+
+  // Divider
+  .boot-divider {
+    margin: 16px 16px;
+    width: calc(100% - 32px);
+  }
+
+  // Identity block
+  .boot-identity {
+    padding: 0 16px;
+    width: calc(100% - 32px);
+
+    &__name { font-size: clamp(16px, 4vw, 22px); letter-spacing: 4px; margin-bottom: 6px; }
+    &__role { font-size: 10px; letter-spacing: 2px; margin-bottom: 2px; }
+    &__stack { font-size: 9px; letter-spacing: 1px; }
+  }
+
+  // Ready
+  .boot-ready {
+    margin-top: 16px;
+    padding: 0 16px;
+
+    &__text   { font-size: 9px; letter-spacing: 3px; }
+    &__cursor { width: 5px; height: 11px; }
+  }
+}
