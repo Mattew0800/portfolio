@@ -45,8 +45,10 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     modelLoaded = false;
     activeModal: string | null = null;
     isMobilePortrait = false;
+    private isMobileDevice = false;
 
     private readonly orientationQuery = '(orientation: portrait) and (pointer: coarse) and (max-width: 1024px)';
+    private readonly mobileDeviceQuery = '(pointer: coarse)';
     private orientationMediaQuery?: MediaQueryList;
     private orientationListener?: (event: MediaQueryListEvent) => void;
     private threeInitialized = false;
@@ -78,6 +80,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private screenTextures: Map<string, THREE.CanvasTexture> = new Map();
     private interactivePlanes: THREE.Mesh[] = [];
     private hoveredPlane: THREE.Mesh | null = null;
+    private mobileSelectedMainScreenIndex: number = -1;
     private hoverTextures: Map<number, THREE.CanvasTexture> = new Map();
     private isPreRenderingTextures: boolean = false;
 
@@ -172,6 +175,10 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         this.orientationMediaQuery = window.matchMedia(this.orientationQuery);
         this.isMobilePortrait = this.orientationMediaQuery.matches;
 
+        const coarsePointerQuery = window.matchMedia(this.mobileDeviceQuery);
+        this.isMobileDevice = coarsePointerQuery.matches
+            || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+
         this.orientationListener = (event: MediaQueryListEvent) => {
             this.handleOrientationChange(event.matches);
         };
@@ -185,6 +192,10 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         if (!isPortrait) {
             this.initializeViewerOnce();
             setTimeout(() => this.onWindowResize(), 0);
+        }
+
+        if (this.threeInitialized) {
+            this.applyControlRestrictions();
         }
     }
 
@@ -1442,6 +1453,12 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         if (planeIntersects.length > 0) {
             const clickedPlane = planeIntersects[0].object as THREE.Mesh;
             const label = clickedPlane.userData['label'];
+            const clickedIndex = clickedPlane.userData['index'];
+
+            if (source === 'touch' && this.isMobileDevice && !this.isMobilePortrait && typeof clickedIndex === 'number') {
+                this.mobileSelectedMainScreenIndex = clickedIndex;
+                this.updateMainScreenWithHover(clickedIndex);
+            }
 
 
             // Si es home, navegar a /home
@@ -1502,6 +1519,10 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     }
 
     private onMouseMove(event: MouseEvent): void {
+        if (this.isMobileDevice) {
+            return;
+        }
+
         // Ignorar movimiento del mouse si hay un modal abierto
         if (this.activeModal) {
             return;
@@ -1534,7 +1555,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         } else if (this.hoveredPlane !== null) {
             // Si no hay hover sobre planos pero habÃ­a uno activo
             this.hoveredPlane = null;
-            this.updateMainScreenWithHover(-1); // Sin hover
+            this.updateMainScreenWithHover(this.mobileSelectedMainScreenIndex); // Sin hover
 
             // Restaurar cursor a default cuando salimos de los elementos interactivos
             canvas.style.cursor = 'default';
@@ -1989,10 +2010,24 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
 
         // Restricciones de zoom - muy limitadas
-        this.controls.enableZoom = true;
-        this.controls.minDistance = currentDistance - 0.3; // Solo 0.3 unidades de zoom
-        this.controls.maxDistance = currentDistance + 0.3; // Solo 0.5 unidades de contra-zoom
-        this.controls.zoomSpeed = 0.2; // Velocidad de zoom muy lenta
+        if (this.isMobileDevice && !this.isMobilePortrait) {
+            const mobileLandscapeMinDistance = currentDistance - 0.55;
+            this.controls.enableZoom = false;
+            this.controls.minDistance = mobileLandscapeMinDistance;
+            this.controls.maxDistance = currentDistance + 0.3;
+
+            // Forzar inmediatamente la distancia mínima en mobile landscape
+            const direction = offset.clone().normalize();
+            this.camera.position.copy(
+                this.controls.target.clone().add(direction.multiplyScalar(mobileLandscapeMinDistance))
+            );
+            this.controls.update();
+        } else {
+            this.controls.enableZoom = true;
+            this.controls.minDistance = currentDistance - 0.3;
+            this.controls.maxDistance = currentDistance + 0.3; // Solo 0.5 unidades de contra-zoom
+            this.controls.zoomSpeed = 0.2; // Velocidad de zoom muy lenta
+        }
 
         // Restricciones de paneo - muy limitadas
         this.controls.enablePan = true;
@@ -2045,6 +2080,15 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         this.camera.aspect = canvas.clientWidth / canvas.clientHeight;
         this.camera.updateProjectionMatrix();
         this.renderer.setSize(canvas.clientWidth, canvas.clientHeight);
+
+        if (typeof window.matchMedia === 'function') {
+            this.isMobileDevice = window.matchMedia(this.mobileDeviceQuery).matches
+                || /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
+        }
+
+        if (this.threeInitialized) {
+            this.applyControlRestrictions();
+        }
     }
 
     private startLogScreenAnimation(): void {

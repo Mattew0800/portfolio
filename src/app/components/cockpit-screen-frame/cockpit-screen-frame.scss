@@ -439,21 +439,30 @@
     display: none;
   }
 
-  // Outer: sin padding, sin márgenes
+  // Outer: ocupar exactamente el viewport sin padding
   .csf-outer {
     width: 100%;
-    height: 100%;
+    height: 100dvh;
+    min-height: 0;
   }
 
-  // Bezel: eliminar márgenes laterales para bordes pegados al viewport
+  // Bezel: ocupar todo el alto disponible y pegar el marco al viewport
   .csf-bezel {
+    width: 100%;
+    min-height: 0;
     margin: 0;
     padding: var(--csf-bezel-pad);
   }
 
-  // Panel inferior: más compacto
+  .csf-screen,
+  .csf-content {
+    min-height: 0;
+  }
+
+  // Panel inferior: un poco más alto para que el botón no quede cortado
   .csf-bottom-panel {
-    padding: 3px 10px;
+    padding: 7px 10px;
+    min-height: 38px;
   }
 
   // Botón RETURN: más pequeño y touch-friendly
