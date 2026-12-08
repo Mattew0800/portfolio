@@ -5,6 +5,7 @@ import {
     AfterViewInit,
     ElementRef,
     ViewChild,
+    ChangeDetectorRef,
 } from '@angular/core';
 import { Router } from '@angular/router';
 
@@ -78,7 +79,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
 
     private tick = 0;
 
-    constructor(private router: Router) {}
+    constructor(private router: Router, private cdr: ChangeDetectorRef) {}
 
     ngOnInit(): void {
         this.startClock();
@@ -213,6 +214,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
 
     private startTypewriter(): void {
         this.showCursor = true;
+        this.cdr.detectChanges();
         let i = 0;
 
         setTimeout(() => {

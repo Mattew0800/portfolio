@@ -310,7 +310,6 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                     component = MainScreen;
                     break;
                 default:
-                    console.warn(`No se encontrÃ³ componente para: ${mesh.name}`);
             }
 
             if (component) {
@@ -790,7 +789,6 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                     }, 100);
                 })
                 .catch(error => {
-                    console.error('âŒ Error al renderizar componente:', error);
                     this.cleanup(componentRef, hostElement);
                 });
 
@@ -1179,7 +1177,6 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private generatePlaneUVs(geometry: THREE.BufferGeometry): void {
         const positions = geometry.attributes['position'];
         if (!positions) {
-            console.error('No se pueden generar UVs: la geometrÃ­a no tiene posiciones');
             return;
         }
 
@@ -1191,7 +1188,6 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         const bbox = geometry.boundingBox;
 
         if (!bbox) {
-            console.error('No se puede calcular bounding box');
             return;
         }
 
@@ -1505,7 +1501,6 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             if (modalName) {
                 this.modalService.openModal(modalName);
             } else {
-                console.warn('   âš ï¸ No se encontrÃ³ modal para la pantalla:', clickedScreen.name);
             }
         } else {
 
@@ -1813,7 +1808,6 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             document.body.removeChild(hostElement);
             this.isUpdatingHover = false;
         }).catch(error => {
-            console.error('   âŒ Error al renderizar hover:', error);
             document.body.removeChild(hostElement);
             this.isUpdatingHover = false;
         });
@@ -1959,7 +1953,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 // Agregar listener para reproducir con clic del usuario
                 const playOnClick = () => {
                     video.play().then(() => {
-                    }).catch(e => console.error('   âŒ Error al reproducir:', e));
+                    }).catch(() => {});
                 };
 
                 document.addEventListener('click', playOnClick, { once: true });

@@ -11,18 +11,14 @@ import { LogScreen } from '../../screens/log-screen/log-screen';
   templateUrl: './logs-modal-component.html',
   styleUrl: './logs-modal-component.scss',
 })
-export class LogsModalComponent implements OnInit {
+export class LogsModalComponent {
   constructor(
     private modalService: ModalService,
     private router: Router
   ) {}
 
-  ngOnInit(): void {
-    console.log('📋 Componente Log Modal cargado');
-  }
 
   closeModal(): void {
-    console.log('📂 Cerrando Log Modal');
     this.modalService.closeModal();
   }
 
