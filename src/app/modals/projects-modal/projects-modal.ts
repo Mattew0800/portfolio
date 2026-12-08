@@ -141,8 +141,14 @@ export class ProjectsComponent implements OnInit, OnDestroy {
     currentImageIndex = 0;
     isImageViewerClosing = false;
 
-    ngOnInit(): void {}
-    ngOnDestroy(): void {}
+    ngOnInit(): void {
+        document.body.classList.add('projects-modal-active');
+    }
+
+    ngOnDestroy(): void {
+        document.body.classList.remove('projects-modal-active');
+        document.body.classList.remove('image-viewer-active');
+    }
 
     openDetail(project: Project): void {
         this.selectedProject = project;

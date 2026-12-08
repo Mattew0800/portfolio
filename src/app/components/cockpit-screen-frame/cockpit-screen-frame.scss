@@ -241,8 +241,17 @@
   mix-blend-mode: multiply;
 }
 
-// Ocultar scanlines cuando el visor fullscreen está activo
-:host-context(body.image-viewer-active) .csf-scanlines {
+// Ocultar efectos de pantalla cuando el visor fullscreen está activo
+:host-context(body.image-viewer-active) .csf-scanlines,
+:host-context(body.image-viewer-active) .csf-vignette,
+:host-context(body.image-viewer-active) .csf-screen::after {
+  display: none !important;
+}
+
+// Mobile landscape: Projects modal sin efectos sobre las capturas
+:host-context(body.projects-modal-active) .csf-scanlines,
+:host-context(body.projects-modal-active) .csf-vignette,
+:host-context(body.projects-modal-active) .csf-screen::after {
   display: none !important;
 }
 

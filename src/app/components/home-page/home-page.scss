@@ -207,7 +207,7 @@ $font-mono:    'Share Tech Mono', monospace;
 
 // ─── Bloque de nombre ────────────────────────────────────────────
 .name-block {
-  position: inline-block;
+  position: relative;
   margin-bottom: 56px;
   line-height: 1;
 }
@@ -463,6 +463,68 @@ $font-mono:    'Share Tech Mono', monospace;
 
   .cta  { font-size: 10px; letter-spacing: 2px; padding: 11px 20px; margin-bottom: 45px; }
   .hud__line { display: none; }
+}
+
+// ─────────────────────────────────────────────────────────────────
+// MOBILE LANDSCAPE — contenido compacto y centrado
+// ─────────────────────────────────────────────────────────────────
+@media (max-height: 500px) and (orientation: landscape) {
+  .home {
+    min-height: 0;
+  }
+
+  .home__content {
+    transform: scale(.82);
+  }
+
+  .name-block {
+    margin-bottom: 24px;
+  }
+
+  .name {
+    font-size: clamp(24px, 6vw, 42px);
+    letter-spacing: 4px;
+  }
+
+  .title--main {
+    font-size: clamp(12px, 3vw, 18px);
+    letter-spacing: 4px;
+    margin-bottom: 12px;
+
+    &::before { margin-right: 6px; }
+    &::after  { margin-left: 6px; }
+  }
+
+  .stack {
+    margin-bottom: 12px;
+  }
+
+  .divider {
+    width: 180px;
+    margin-bottom: 12px;
+  }
+
+  .cta {
+    margin-bottom: 16px;
+  }
+
+  .social {
+    gap: 16px;
+  }
+
+  .hud__corner {
+    width: 18px;
+    height: 18px;
+
+    &--tl { top: 10px; left: 10px; }
+    &--tr { top: 10px; right: 10px; }
+    &--bl { bottom: 10px; left: 10px; }
+    &--br { bottom: 10px; right: 10px; }
+  }
+
+  .hud__line {
+    display: none;
+  }
 }
 
 @media (max-width: 360px) {
