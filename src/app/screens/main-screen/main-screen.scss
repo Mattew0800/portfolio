@@ -58,3 +58,48 @@
     transform: translateX(-5px);
   }
 }
+
+@media (pointer: coarse) {
+  .screen-container {
+    align-items: stretch;
+    padding: 60px 0 80px;
+    box-sizing: border-box;
+  }
+
+  .main__options {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: center;
+
+    p {
+      margin: 0 0 20px;
+    }
+  }
+
+  .main__options li {
+    margin: 0;
+  }
+
+  .main__options-li--projects {
+    margin: 0;
+  }
+
+  .main__options-li--skills {
+    margin: 0;
+  }
+
+  .main__options-li--about {
+    margin: 0;
+  }
+
+  .main__options-li--contact {
+    margin: 0;
+  }
+
+  .main__options-li--exit {
+    margin-top: -10rem;
+  }
+}

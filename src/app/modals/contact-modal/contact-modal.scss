@@ -751,3 +751,133 @@ $ease-in-out:   cubic-bezier(0.25, 0.46, 0.45, 0.94);
   .form__footer   { flex-direction: column; align-items: flex-start; gap: 12px; }
   .submit-btn     { width: 100%; justify-content: center; }
 }
+
+// ─────────────────────────────────────────────────────────────────
+// MOBILE LANDSCAPE — diseñado para 360–932 × 360–430 landscape
+// ─────────────────────────────────────────────────────────────────
+@media (max-height: 500px) and (orientation: landscape) {
+
+  // Contenedor raíz
+  .contact {
+    padding: 10px 16px 10px;
+    min-height: unset;
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  // Header: compacto en fila
+  .contact__header {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+  }
+
+  .section-tag { margin-bottom: 2px; font-size: 8px; }
+
+  .section-title {
+    font-size: clamp(14px, 3vw, 20px);
+    letter-spacing: 4px;
+  }
+
+  // Availability: en línea con el header
+  .availability {
+    font-size: 9px;
+    max-width: 200px;
+    &__dot { width: 5px; height: 5px; }
+  }
+
+  // Grid: dos columnas en landscape para aprovechar el ancho
+  .contact__grid {
+    grid-template-columns: 260px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  // Canales: columna simple
+  .col-label { font-size: 8px; margin-bottom: 10px; }
+
+  .channels {
+    gap: 4px;
+    margin-bottom: 12px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .channel__btn {
+    padding: 8px 10px;
+    gap: 10px;
+    grid-template-columns: 32px 1fr auto;
+  }
+
+  .channel__icon-wrap {
+    width: 30px;
+    height: 30px;
+  }
+
+  .channel__icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .channel__label { font-size: 9px; }
+  .channel__value { font-size: 8px; }
+  .channel__arrow { font-size: 11px; }
+
+  // Formulario: más compacto
+  .form {
+    gap: 10px;
+  }
+
+  .field__label { font-size: 9px; letter-spacing: 1px; }
+
+  .field__input {
+    padding: 7px 10px;
+    font-size: 11px;
+  }
+
+  .field__input--textarea {
+    min-height: 60px;
+  }
+
+  .field__error { font-size: 8px; }
+
+  .form__footer {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding-top: 4px;
+    flex-wrap: wrap;
+  }
+
+  .form__status { font-size: 8px; }
+
+  .submit-btn {
+    font-size: 10px;
+    letter-spacing: 3px;
+    padding: 9px 18px;
+    width: auto;
+    min-height: 36px;
+  }
+
+  // Éxito/error: más compacto
+  .form-success,
+  .form-error {
+    min-height: 160px;
+    padding: 20px;
+    gap: 10px;
+
+    &__icon { width: 36px; height: 36px; svg { width: 20px; height: 20px; } }
+    &__title { font-size: 12px; letter-spacing: 2px; }
+    &__sub   { font-size: 9px; }
+    &__reset { font-size: 9px; padding: 6px 14px; }
+  }
+
+  // HUD y coords decorativos: ocultar
+  .hud    { display: none; }
+  .coords { display: none; }
+  .sys-bar { display: none; }
+}

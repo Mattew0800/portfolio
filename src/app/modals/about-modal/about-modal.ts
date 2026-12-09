@@ -39,8 +39,8 @@ export class AboutComponent implements OnInit, AfterViewInit, OnDestroy {
     readonly NAME      = 'MATIAS OYHAMBURU';
     readonly ROLE      = 'DISPONIBLE';
     readonly PHOTO_URL = 'assets/about/photo.jpeg';
-    readonly CV_URL    = 'assets/Matias Oyhamburu - CV.pdf';
-    readonly CV_NAME   = 'matias-oyhamburu-cv.pdf';
+    private readonly CV_URL = 'https://drive.google.com/uc?export=download&id=17uvZf02etTM55g3sbO6fAbamXOH_JGxW';
+    private readonly CV_NAME = 'Matias_Oyhamburu_CV.pdf';
 
     readonly BIO = `Soy Desarrollador Full Stack Junior egresado de la Tecnicatura Universitaria en Programación (UTN), con experiencia y especial interés en el desarrollo frontend utilizando Angular, TypeScript, RxJS y SCSS para construir aplicaciones web modernas, escalables y mantenibles, con foco en la experiencia de usuario y la calidad técnica.
 
@@ -60,8 +60,8 @@ export class AboutComponent implements OnInit, AfterViewInit, OnDestroy {
     ];
 
     readonly timeline: TimelineEntry[] = [
-        { year: '2025', title: 'Desarrollador Fullstack Junior', place: 'Freelance / Proyectos personales', type: 'exp' },
-        { year: '2024', title: 'Técnico en Programación',        place: 'Universidad Tecnológica Nacional', type: 'edu' },
+        { year: '2026', title: 'Frontend Developer', place: 'HoyJugás', type: 'exp' },
+        { year: '2026', title: 'Técnico Universitario en Programación',        place: 'Universidad Tecnológica Nacional', type: 'edu' },
     ];
 
     @ViewChild('photoCanvas', { static: false })
@@ -105,12 +105,10 @@ export class AboutComponent implements OnInit, AfterViewInit, OnDestroy {
     }
 
     downloadCV(): void {
-        // Registrar acción en el log
         this.modalService.logDownloadAction(this.CV_NAME);
 
         const a = document.createElement('a');
-        a.href     = this.CV_URL;
-        a.download = this.CV_NAME;
+        a.href = this.CV_URL;
         a.click();
     }
 

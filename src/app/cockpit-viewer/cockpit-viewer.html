@@ -1,16 +1,17 @@
-<div class="viewer-container">
-  <canvas #canvas></canvas>
-  <div class="loading-overlay" [class.loaded]="modelLoaded">
+﻿<div class="viewer-container" [class.viewer-container--blocked]="isMobilePortrait">
+  <div class="viewer-viewport" [class.viewer-viewport--hidden]="isMobilePortrait">
+    <canvas #canvas></canvas>
+    <div class="loading-overlay" [class.loaded]="modelLoaded"></div>
+
+    <div class="modal-layer">
+      <app-projects *ngIf="activeModal === 'projects'"></app-projects>
+      <app-skills-modal *ngIf="activeModal === 'skills'"></app-skills-modal>
+      <app-about-modal *ngIf="activeModal === 'about'"></app-about-modal>
+      <app-contact-modal *ngIf="activeModal === 'contact'"></app-contact-modal>
+      <app-ship-modal-component *ngIf="activeModal === 'ship-modules'"></app-ship-modal-component>
+      <app-logs-modal-component *ngIf="activeModal === 'logs'"></app-logs-modal-component>
+    </div>
   </div>
 
-  <!-- Modales superpuestos al cockpit -->
-  <div class="modal-layer">
-    <app-projects *ngIf="activeModal === 'projects'"></app-projects>
-    <app-skills-modal *ngIf="activeModal === 'skills'"></app-skills-modal>
-    <app-about-modal *ngIf="activeModal === 'about'"></app-about-modal>
-    <app-contact-modal *ngIf="activeModal === 'contact'"></app-contact-modal>
-    <app-ship-modal-component *ngIf="activeModal === 'ship-modules'"></app-ship-modal-component>
-    <app-logs-modal-component *ngIf="activeModal === 'logs'"></app-logs-modal-component>
-  </div>
+  <app-orientation-guard *ngIf="isMobilePortrait"></app-orientation-guard>
 </div>
-

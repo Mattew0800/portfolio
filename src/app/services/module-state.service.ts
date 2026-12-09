@@ -37,7 +37,6 @@ export class ModuleStateService {
     // En la primera carga, no cargar módulos visitados del localStorage
     if (this.isFirstLoad) {
       this.isFirstLoad = false;
-      console.log('📍 Primera carga: ignorando módulos visitados del localStorage');
       this.exitPressCount = 1; // Primera vez que está en EXIT (carga inicial)
       return new Set(); // Retornar vacío en la primera carga
     }
@@ -46,10 +45,8 @@ export class ModuleStateService {
     if (stored) {
       try {
         const arr = JSON.parse(stored);
-        console.log('📍 Cargando módulos visitados del localStorage:', arr);
         return new Set(arr);
       } catch (e) {
-        console.error('Error al cargar módulos visitados:', e);
         return new Set();
       }
     }
@@ -60,13 +57,11 @@ export class ModuleStateService {
     try {
       localStorage.setItem('visitedModules', JSON.stringify(Array.from(modules)));
     } catch (e) {
-      console.error('Error al guardar módulos visitados:', e);
     }
   }
 
   incrementExitPressCount(): number {
     this.exitPressCount++;
-    console.log(`📊 EXIT presionado ${this.exitPressCount} veces`);
     return this.exitPressCount;
   }
 
@@ -79,7 +74,6 @@ export class ModuleStateService {
     visitedModules.add(moduleNumber);
     this.visitedModulesSubject.next(visitedModules);
     this.saveVisitedModules(visitedModules);
-    console.log(`💾 Módulo ${moduleNumber} guardado en localStorage. Visitados: ${Array.from(visitedModules).join(', ')}`);
   }
 
   getVisitedModules(): Set<number> {

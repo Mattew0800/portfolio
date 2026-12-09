@@ -37,16 +37,27 @@
 
         <!-- CTA -->
         <button
+                *ngIf="!isMobilePortrait"
                 class="cta animate-fadein"
                 style="--delay: 3.4s"
                 (click)="onEnterCockpit()"
                 [disabled]="isWarping"
+                [attr.aria-disabled]="isWarping"
                 aria-label="Ingresar al cockpit"
         >
             <span class="cta__bracket">[</span>
             &nbsp;INGRESAR AL COCKPIT&nbsp;
             <span class="cta__bracket">]</span>
         </button>
+
+        <div class="rotate-hint animate-fadein" *ngIf="isMobilePortrait" role="status" aria-live="polite" style="--delay: 3.55s">
+            <span class="rotate-hint__device" aria-hidden="true">
+                <span class="rotate-hint__screen"></span>
+                <span class="rotate-hint__sensor"></span>
+            </span>
+            <span class="rotate-hint__text">ROTÁ TU DISPOSITIVO</span>
+            <span class="rotate-hint__status">PARA INGRESAR AL COCKPIT</span>
+        </div>
 
         <!-- Redes sociales -->
         <nav class="social animate-fadein" style="--delay: 3.8s" aria-label="Redes sociales">
@@ -81,9 +92,6 @@
 
     </main>
 
-    <!-- ─── HUD INFERIOR — solo reloj ────────────────────────── -->
-    <footer class="sys-bar" aria-label="Hora del sistema">
-        SYS // {{ systemTime }}
-    </footer>
+
 
 </section>

@@ -145,7 +145,6 @@ export class ContactComponent implements OnInit {
             this.form.reset();
         }).catch((error) => {
             // Error
-            console.error('Error al enviar correo:', error);
             this.formState = 'error';
             this.modalService.logInteractionAction(`Form submission failed: ${error.message}`);
         });

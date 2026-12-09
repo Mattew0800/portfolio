@@ -5,8 +5,10 @@ import {
     AfterViewInit,
     ElementRef,
     ViewChild,
+    ChangeDetectorRef,
 } from '@angular/core';
 import { Router } from '@angular/router';
+import { CommonModule } from '@angular/common';
 
 interface Star {
     x: number;
@@ -36,6 +38,7 @@ interface WarpStar {
 
 @Component({
     selector: 'app-home',
+    imports: [CommonModule],
     templateUrl: './home-page.html',
     styleUrls: ['./home-page.scss'],
 })
@@ -45,8 +48,8 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     readonly FULL_NAME    = 'MATIAS OYHAMBURU';
     readonly JOB_TITLE    = 'Fullstack Developer';
     readonly TECH_STACK   = 'Spring Boot · Angular · TypeScript';
-    readonly GITHUB_URL   = 'https://github.com/tu-usuario';
-    readonly LINKEDIN_URL = 'https://linkedin.com/in/tu-usuario';
+    readonly GITHUB_URL   = 'https://github.com/Mattew0800';
+    readonly LINKEDIN_URL = 'https://linkedin.com/in/oyhamburu-matias';
     readonly COCKPIT_ROUTE = '/cockpit';          // ruta destino (raíz - CockpitViewerComponent)
     readonly TYPEWRITER_DELAY_MS  = 600;          // pausa antes de empezar a tipear
     readonly TYPEWRITER_SPEED_MS  = 90;           // ms por carácter
@@ -75,13 +78,20 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     private animFrameId = 0;
     private warpFrameId = 0;
     private clockInterval: ReturnType<typeof setInterval> | null = null;
+    private resizeListener: (() => void) | null = null;
+
+    isMobilePortrait = false;
 
     private tick = 0;
 
-    constructor(private router: Router) {}
+    constructor(private router: Router, private cdr: ChangeDetectorRef) {}
 
     ngOnInit(): void {
         this.startClock();
+        this.updateMobilePortrait();
+        this.resizeListener = () => this.updateMobilePortrait();
+        window.addEventListener('resize', this.resizeListener);
+        window.addEventListener('orientationchange', this.resizeListener);
     }
 
     ngAfterViewInit(): void {
@@ -95,6 +105,24 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
         cancelAnimationFrame(this.animFrameId);
         cancelAnimationFrame(this.warpFrameId);
         if (this.clockInterval) clearInterval(this.clockInterval);
+        if (this.resizeListener) {
+            window.removeEventListener('resize', this.resizeListener);
+            window.removeEventListener('orientationchange', this.resizeListener);
+        }
+    }
+
+    // ─── MOBILE PORTRAIT DETECTION ───────────────────────────────────────────
+
+    private updateMobilePortrait(): void {
+        const coarsePointer = window.matchMedia('(pointer: coarse)').matches;
+        const portrait = window.matchMedia('(orientation: portrait)').matches;
+        const narrowScreen = window.innerWidth <= 1024;
+        const mobilePortrait = coarsePointer && portrait && narrowScreen;
+
+        if (this.isMobilePortrait !== mobilePortrait) {
+            this.isMobilePortrait = mobilePortrait;
+            this.cdr.detectChanges();
+        }
     }
 
     // ─── CANVAS SETUP ────────────────────────────────────────────────────────
@@ -213,6 +241,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
 
     private startTypewriter(): void {
         this.showCursor = true;
+        this.cdr.detectChanges();
         let i = 0;
 
         setTimeout(() => {
@@ -242,7 +271,7 @@ export class HomeComponent implements OnInit, AfterViewInit, OnDestroy {
     // ─── WARP TRANSITION ─────────────────────────────────────────────────────
 
     onEnterCockpit(): void {
-        if (this.isWarping) return;
+        if (this.isMobilePortrait || this.isWarping) return;
         this.isWarping = true;
 
         const wCtx   = this.warpCtx;

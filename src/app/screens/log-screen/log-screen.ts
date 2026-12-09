@@ -17,8 +17,8 @@ import { ModuleStateService, BootEntry } from '../../services/module-state.servi
 export class LogScreen implements OnInit, OnDestroy {
 
     readonly NAME  = 'MATIAS OYHAMBURU';
-    readonly ROLE  = 'Frontend Developer';
-    readonly STACK = 'Angular / TypeScript / CSS';
+    readonly ROLE  = 'Fullstack Developer';
+    readonly STACK = 'Spring Boot · Angular · TypeScript';
 
     private readonly BOOT_STEPS = [
         'Initializing core systems',

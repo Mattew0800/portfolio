@@ -797,6 +797,171 @@ $ease-in-out:   cubic-bezier(0.25, 0.46, 0.45, 0.94);
   .panel__meta-row { flex-direction: column; gap: 16px; }
 }
 
+// ─────────────────────────────────────────────────────────────────
+// MOBILE LANDSCAPE — diseñado para 360–932 × 360–430 landscape
+// ─────────────────────────────────────────────────────────────────
+@media (max-height: 500px) and (orientation: landscape) {
+
+  // Contenedor raíz
+  .projects {
+    padding: 10px 16px 10px;
+    min-height: unset;
+    height: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  // Header compacto
+  .projects__header {
+    flex-direction: row;
+    align-items: center;
+    margin-bottom: 10px;
+    padding-bottom: 8px;
+  }
+
+  .projects__header-right { display: none; }
+
+  .section-tag { font-size: 8px; letter-spacing: 2px; }
+
+  .section-title {
+    font-size: clamp(14px, 3vw, 20px);
+    letter-spacing: 4px;
+  }
+
+  // Lista: entries más compactos
+  .projects__list { gap: 2px; }
+
+  .entry {
+    grid-template-columns: 36px 1fr auto;
+    grid-template-rows: auto;
+    gap: 10px;
+    padding: 10px 12px;
+
+    .entry__stack  { display: none; }
+    .entry__status { display: none; }
+    .entry__cta    { opacity: 0.7; font-size: 10px; }
+  }
+
+  .entry__id { font-size: 10px; }
+  .entry__codename { font-size: 12px; letter-spacing: 2px; }
+  .entry__title    { font-size: 10px; }
+
+  // Panel de detalle: ocupa toda la pantalla en landscape
+  .detail-backdrop {
+    padding: 0;
+    align-items: stretch;
+    justify-content: flex-end;
+  }
+
+  .detail-panel {
+    width: min(600px, 92vw);
+    max-height: 100dvh;
+    border-radius: 0;
+    overflow-y: auto;
+  }
+
+  .panel__header {
+    padding: 12px 16px 10px;
+    position: sticky;
+    top: 0;
+  }
+
+  .panel__header-top { margin-bottom: 8px; gap: 10px; }
+  .panel__codename   { font-size: clamp(14px, 3vw, 20px); letter-spacing: 3px; margin-bottom: 4px; }
+  .panel__title      { font-size: 9px; }
+  .panel__id         { font-size: 9px; letter-spacing: 2px; }
+  .panel__close      { font-size: 9px; padding: 5px 10px; min-height: 28px; }
+
+  .panel__image-wrap {
+    aspect-ratio: 16 / 7;
+    max-height: 180px;
+  }
+
+  .panel__gallery {
+    padding: 10px 16px;
+    gap: 8px;
+  }
+
+  .panel__thumbnail { width: 60px; height: 45px; }
+
+  .panel__info    { padding: 12px 16px 16px; gap: 12px; }
+  .panel__label   { font-size: 9px; letter-spacing: 2px; }
+  .panel__desc    { font-size: 11px; line-height: 1.6; }
+  .panel__meta-value { font-size: 10px; }
+
+  .panel__link {
+    font-size: 9px;
+    letter-spacing: 2px;
+    padding: 8px 14px;
+    min-height: 36px;
+  }
+
+  // Image viewer fullscreen en landscape
+  .image-viewer {
+    width: 100vw;
+    height: 100dvh;
+    max-width: none;
+    max-height: none;
+    justify-content: flex-start;
+  }
+
+  .image-viewer__container {
+    min-height: 0;
+    height: calc(100dvh - 32px);
+  }
+
+  .image-viewer__image {
+    width: auto;
+    height: 100%;
+    max-height: calc(100dvh - 32px);
+  }
+
+  .image-viewer__close {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 32px;
+    height: 32px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    font-size: 22px;
+    line-height: 1;
+    letter-spacing: 0;
+  }
+
+  .image-viewer__controls {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 16px;
+    z-index: 2002;
+    height: 56px;
+    padding: 8px 12px;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .image-viewer__nav {
+    font-size: 22px;
+    line-height: 1;
+    letter-spacing: 0;
+    padding: 8px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .image-viewer__info {
+    font-size: 10px;
+    padding: 6px 12px;
+    min-height: 32px;
+  }
+
+  // HUD decorativo: ocultar
+  .hud { display: none; }
+}
+
 // ─── IMAGE VIEWER FULLSCREEN ──────────────────────────────────────
 .image-viewer-backdrop {
   position: fixed;

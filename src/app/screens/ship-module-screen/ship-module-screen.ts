@@ -43,7 +43,6 @@ export class ShipModuleScreen implements OnInit, AfterViewInit, OnDestroy {
 
   private updateModuleVisibility(visitedModules: Set<number>): void {
     if (!this.svgElement) {
-      console.warn('SVG no está disponible, reintentando...');
       setTimeout(() => {
         this.updateModuleVisibility(visitedModules);
       }, 100);
@@ -51,8 +50,6 @@ export class ShipModuleScreen implements OnInit, AfterViewInit, OnDestroy {
     }
 
     const svg = this.svgElement.nativeElement as SVGSVGElement;
-
-    console.log(`Actualizando módulos: módulos visitados = ${Array.from(visitedModules).join(', ') || 'ninguno'}`);
 
     const RED_COLOR = '#71040B';
     const GREEN_COLOR = '#047109';
@@ -64,14 +61,11 @@ export class ShipModuleScreen implements OnInit, AfterViewInit, OnDestroy {
         if (visitedModules.has(i)) {
           modulePath.setAttribute('fill', GREEN_COLOR);
           modulePath.setAttribute('fill-opacity', OPACITY);
-          console.log(`✅ Módulo ${i} - VERDE (visitado)`);
         } else {
           modulePath.setAttribute('fill', RED_COLOR);
           modulePath.setAttribute('fill-opacity', OPACITY);
-          console.log(`🔴 Módulo ${i} - ROJO (no visitado)`);
         }
       } else {
-        console.warn(`⚠️ No se encontró el elemento con id "MODULO ${i}"`);
       }
     }
   }
