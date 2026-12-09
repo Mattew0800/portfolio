@@ -1,4 +1,4 @@
-﻿import {
+import {
     Component, ElementRef, OnInit, ViewChild, OnDestroy, ApplicationRef, createComponent, EnvironmentInjector, Type,
     NgZone
 } from '@angular/core';
@@ -41,6 +41,9 @@ import { OrientationGuardComponent } from '../presentation/components/orientatio
 export class CockpitViewerComponent implements OnInit, OnDestroy {
     @ViewChild('canvas', { static: true })
     private canvasRef! : ElementRef<HTMLCanvasElement>;
+
+    private readonly showDebugMenuColors = false;
+    
 
     modelLoaded = false;
     activeModal: string | null = null;
@@ -118,6 +121,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     ) {
         this.modalService.activeModal$.subscribe(modal => {
             this.activeModal = modal;
+            this.activePointerId = null;
         });
     }
 
@@ -1310,17 +1314,17 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         screenMesh.updateMatrixWorld(true);
 
         // --- ParÃ¡metros para iteraciÃ³n rÃ¡pida
-        const DEBUG_OPACITY = 0.06;
-        const SHOW_DEBUG_COLORS = false;
+        const SHOW_DEBUG_COLORS = this.showDebugMenuColors;
+        const DEBUG_OPACITY = SHOW_DEBUG_COLORS ? 0.55 : 0.06;
         const NORMAL_OFFSET = 0.02;
-        const GLOBAL_SHIFT_FACTOR = 0.02; // Desplaza todos los planos
+        const GLOBAL_SHIFT_FACTOR = this.isMobileDevice ? 0.06 : 0.02; // Desplaza todos los planos
 
         // (alto > ancho)
-        const PLANE_WIDTH_FACTOR = 0.12; // antes 0.10, un poco mÃ¡s ancho
+        const PLANE_WIDTH_FACTOR = 0.12; // antes 0.10, un poco más ancho
         const PLANE_HEIGHT_FACTOR = 0.85;
 
-        // SeparaciÃ³n vertical entre items: subimos un poco para que se noten separados
-        const ITEM_SPACING_FACTOR = 0.11;
+        // Separación vertical entre items: subimos un poco para que se noten separados
+        const ITEM_SPACING_FACTOR = this.isMobileDevice ? 0.165 : 0.11;
 
         const EXTRA_ROT_Z = 0;
 
@@ -1354,11 +1358,11 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         // Items (orden de arriba a abajo): EXACTAMENTE 5
         // Para agregar otro Ã­tem en el futuro, aÃ±ade aquÃ­ otro objeto { name: 'nuevo', idx: 5, color: 0xff00ff }
         const liItems = [
-            { name: 'projects', idx: 0, color: 0xff0000 },
-            { name: 'skills', idx: 1, color: 0x00ff00 },
-            { name: 'about', idx: 2, color: 0x0000ff },
-            { name: 'contact', idx: 3, color: 0xffff00 },
-            { name: 'home', idx: 4, color: 0xffffff }
+            { name: 'projects', idx: 0, color: 0xff0000, offsetY: -0.02 },
+            { name: 'skills', idx: 1, color: 0x00ff00, offsetY: -0.02 },
+            { name: 'about', idx: 2, color: 0x0000ff, offsetY: -0.01 },
+            { name: 'contact', idx: 3, color: 0xffff00, offsetY: 0.01 },
+            { name: 'exit', idx: 4, color: 0xffffff, offsetY: 0.02 }
         ] as const;
 
         liItems.forEach((item) => {
@@ -1368,17 +1372,21 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 existing.removeFromParent();
             }
 
-            const planeGeometry = new THREE.PlaneGeometry(planeWidth, planeHeight);
+            const extraTop = this.isMobileDevice && item.name === 'projects' ? planeWidth * 0.8 : 0;
+            const planeGeometry = new THREE.PlaneGeometry(planeWidth + extraTop, planeHeight);
             const planeMaterial = new THREE.MeshBasicMaterial({
                 color: SHOW_DEBUG_COLORS ? item.color : 0x111111,
                 transparent: true,
                 opacity: DEBUG_OPACITY,
                 side: THREE.DoubleSide,
-                depthTest: true,
+                depthTest: !SHOW_DEBUG_COLORS,
                 depthWrite: false
             });
 
             const plane = new THREE.Mesh(planeGeometry, planeMaterial);
+            if (SHOW_DEBUG_COLORS) {
+                plane.renderOrder = 1000;
+            }
             plane.name = `interactive_li_${item.name}`;
             plane.userData = { type: 'interactive_li', index: item.idx, label: item.name };
 
@@ -1387,8 +1395,9 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 .add(screenNormal.clone().multiplyScalar(NORMAL_OFFSET))
                 .add(screenRight.clone().multiplyScalar(GLOBAL_SHIFT_FACTOR * worldHeight));
 
-            // Offset vertical: usamos screenRight para que se apilen uno debajo del otro (mÃ¡s separados)
-            const offset = (1 - item.idx) * (ITEM_SPACING_FACTOR * worldHeight);
+            // Offset vertical: usamos screenRight para que se apilen uno debajo del otro (más separados)
+            const extraOffset = this.isMobileDevice ? item.offsetY * worldHeight : 0;
+            const offset = (1 - item.idx) * (ITEM_SPACING_FACTOR * worldHeight) + extraTop * 0.5 + extraOffset;
             const pos = basePos.clone().add(screenRight.clone().multiplyScalar(offset));
 
             plane.position.copy(pos);
@@ -1496,8 +1505,8 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             }
 
 
-            // Si es home, navegar a /home
-            if (label === 'home') {
+            // Si es exit, navegar a /home
+            if (label === 'exit') {
                 this.router.navigate(['']);
                 return;
             }
@@ -1532,8 +1541,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             // Mapear nombres de pantallas a modales
             const screenModalMap: Record<string, string> = {
                 'Plane_1': 'ship-modules',  // Ship Module Screen
-                'Plane_2': 'logs',          // Log Screen
-                'Plane_3': 'skills'         // Main Screen â†’ Skills
+                'Plane_2': 'logs'           // Log Screen
             };
 
             const modalName = screenModalMap[clickedScreen.name];
@@ -1702,6 +1710,8 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             document.body.appendChild(hostElement);
 
             // Crear el HTML del componente con hover aplicado
+            const isMobile = this.isMobileDevice;
+            const liMargin = isMobile ? '0' : '20px 0';
             const items = ['PROJECTS', 'SKILLS', 'ABOUT', 'CONTACT', 'EXIT'];
             const listHTML = items.map((item, index) => {
                 const color = index === hoveredIndex ? 'cyan' : 'red';
@@ -1712,13 +1722,21 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 else if (index === 2) spacing = '[ ABOUT ]';
                 else if (index === 3) spacing = '[ CONTACT ]';
                 else if (index === 4) spacing = '[ EXIT ]';
-                return `<li class="main__options-li" style="color: ${color}; cursor: pointer; margin: 20px 0;">${spacing}</li>`;
+                return `<li class="main__options-li main__options-li--${item.toLowerCase()}" style="color: ${color}; cursor: pointer; margin: ${liMargin};">${spacing}</li>`;
             }).join('');
 
+            const containerStyle = isMobile
+                ? 'background: #000; width: 100%; height: 100%; display: flex; align-items: stretch; justify-content: center; padding: 60px 0 80px; box-sizing: border-box; color: #fff; font-size: 12rem; font-family: monospace;'
+                : 'background: #000; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12rem; font-family: monospace;';
+            const listStyle = isMobile
+                ? 'list-style: none; text-align: center; padding: 0; margin: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: space-between; align-items: center;'
+                : 'list-style: none; text-align: center; padding: 0; margin: 0;';
+            const titleMargin = isMobile ? '0 0 20px' : '0 0 60px';
+
             hostElement.innerHTML = `
-        <div class="screen-container" style="background: #000; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12rem; font-family: monospace;">
-          <ul class="main__options" style="list-style: none; text-align: center; padding: 0; margin: 0;">
-            <p style="margin-bottom: 60px; color: #fff;">SELECT MODULE</p>
+        <div class="screen-container" style="${containerStyle}">
+          <ul class="main__options" style="${listStyle}">
+            <p style="margin: ${titleMargin}; color: #fff;">SELECT MODULE</p>
             ${listHTML}
           </ul>
         </div>
@@ -1793,16 +1811,26 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         document.body.appendChild(hostElement);
 
         // Crear el HTML del componente con hover aplicado
+        const isMobile = this.isMobileDevice;
+        const liMargin = isMobile ? '0' : '20px 0';
         const items = ['PROJECTS', 'SKILLS', 'ABOUT', 'CONTACT', 'EXIT'];
         const listHTML = items.map((item, index) => {
             const color = index === hoveredIndex ? 'cyan' : 'red';
-            return `<li class="main__options-li" style="color: ${color}; cursor: pointer; margin: 20px 0;">[ ${item} ]</li>`;
+            return `<li class="main__options-li main__options-li--${item.toLowerCase()}" style="color: ${color}; cursor: pointer; margin: ${liMargin};">[ ${item} ]</li>`;
         }).join('');
 
+        const containerStyle = isMobile
+            ? 'background: #000; width: 100%; height: 100%; display: flex; align-items: stretch; justify-content: center; padding: 60px 0 80px; box-sizing: border-box; color: #fff; font-size: 12rem; font-family: monospace;'
+            : 'background: #000; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12rem; font-family: monospace;';
+        const listStyle = isMobile
+            ? 'list-style: none; text-align: center; padding: 0; margin: 0; width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: space-between; align-items: center;'
+            : 'list-style: none; text-align: center; padding: 0; margin: 0;';
+        const titleMargin = isMobile ? '0 0 20px' : '0 0 60px';
+
         hostElement.innerHTML = `
-      <div class="screen-container" style="background: #000; width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12rem; font-family: monospace;">
-        <ul class="main__options" style="list-style: none; text-align: center; padding: 0; margin: 0;">
-          <p style="margin-bottom: 60px; color: #fff;">SELECCIONAR MODULOl</p>
+      <div class="screen-container" style="${containerStyle}">
+        <ul class="main__options" style="${listStyle}">
+          <p style="margin: ${titleMargin}; color: #fff;">SELECCIONAR MODULOl</p>
           ${listHTML}
         </ul>
       </div>
@@ -2046,6 +2074,8 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         if (this.isMobileDevice && !this.isMobilePortrait) {
             const mobileLandscapeMinDistance = this.mobileLandscapeTargetDistance;
             this.controls.enableZoom = false;
+            this.controls.enablePan = false;
+            this.controls.enableRotate = false;
             this.controls.minDistance = mobileLandscapeMinDistance;
             this.controls.maxDistance = currentDistance + 0.3;
 
@@ -2055,9 +2085,15 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                 this.controls.target.clone().add(direction.multiplyScalar(mobileLandscapeMinDistance))
             );
             this.controls.maxDistance = mobileLandscapeMinDistance;
+            this.controls.minPolarAngle = currentPolarAngle;
+            this.controls.maxPolarAngle = currentPolarAngle;
+            this.controls.minAzimuthAngle = currentAzimuthalAngle;
+            this.controls.maxAzimuthAngle = currentAzimuthalAngle;
             this.controls.update();
+            return;
         } else {
             this.controls.enableZoom = true;
+            this.controls.enableRotate = true;
             this.controls.minDistance = currentDistance - 0.3;
             this.controls.maxDistance = currentDistance + 0.3; // Solo 0.5 unidades de contra-zoom
             this.controls.zoomSpeed = 0.2; // Velocidad de zoom muy lenta

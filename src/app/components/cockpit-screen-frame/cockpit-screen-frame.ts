@@ -33,6 +33,7 @@ export class CockpitScreenFrameComponent implements OnInit, OnDestroy {
     readonly vuSegments = Array.from({ length: 10 });
 
     private clockInterval: ReturnType<typeof setInterval> | null = null;
+    private lastBackTriggerTime = 0;
 
     constructor(private cdr: ChangeDetectorRef) {}
 
@@ -57,7 +58,20 @@ export class CockpitScreenFrameComponent implements OnInit, OnDestroy {
     }
 
     onBack(): void {
+        const now = performance.now();
+        if (now - this.lastBackTriggerTime < 350) {
+            return;
+        }
+        this.lastBackTriggerTime = now;
         this.back.emit();
+    }
+
+    onReturnPointerUp(event: PointerEvent): void {
+        if (event.pointerType === 'mouse') {
+            return;
+        }
+        event.preventDefault();
+        this.onBack();
     }
 
     private updateClock(): void {
