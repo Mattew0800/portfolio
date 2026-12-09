@@ -49,6 +49,17 @@ $font-mono:    'Share Tech Mono', monospace;
   100% { opacity: 1; }
 }
 
+@keyframes rotate-device {
+  0%, 20%   { transform: rotate(0deg); }
+  55%, 75%  { transform: rotate(90deg); }
+  100%      { transform: rotate(90deg); }
+}
+
+@keyframes hint-signal {
+  0%, 100% { opacity: .45; }
+  50%       { opacity: 1; }
+}
+
 // ─────────────────────────────────────────────────────────────────
 // UTILIDAD: fade-in con delay variable
 // ─────────────────────────────────────────────────────────────────
@@ -368,6 +379,51 @@ $font-mono:    'Share Tech Mono', monospace;
   }
 }
 
+.rotate-hint {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(280px, calc(100vw - 48px));
+  margin-top: -56px;
+  margin-bottom: 38px;
+  color: $accent;
+  font-family: $font-mono;
+  text-transform: uppercase;
+
+  &__device {
+    display: grid;
+    place-items: center;
+    width: 31px;
+    height: 48px;
+    margin-bottom: 8px;
+    border: 1.5px solid rgba($accent, .85);
+    border-radius: 4px;
+    box-shadow:
+      0 0 12px rgba($accent, .22),
+      inset 0 0 8px rgba($accent, .08);
+    animation: rotate-device 2.8s cubic-bezier(.65, 0, .35, 1) infinite;
+  }
+
+  &__screen {
+    width: 23px;
+    height: 39px;
+    border: 1px solid rgba($accent, .38);
+  }
+
+  &__text {
+    font-size: 10px;
+    letter-spacing: 3px;
+    animation: hint-signal 1.8s ease-in-out infinite;
+  }
+
+  &__status {
+    margin-top: 5px;
+    color: rgba($accent, .55);
+    font-size: 8px;
+    letter-spacing: 2px;
+  }
+}
+
 // ─── Redes sociales — nivel metadata ─────────────────────────────
 .social {
   display: flex;
@@ -447,7 +503,12 @@ $font-mono:    'Share Tech Mono', monospace;
   }
 }
 
-@media (max-width: 480px) {
+
+@media (max-width: 480px) and (orientation: portrait) {
+  .name-block {
+    margin-bottom: 38px;
+  }
+
   .name {
     font-size: clamp(24px, 6.8vw, 32px);
     letter-spacing: 2.5px;
@@ -461,9 +522,99 @@ $font-mono:    'Share Tech Mono', monospace;
     &::after  { margin-left: 6px; }
   }
 
-  .cta  { font-size: 10px; letter-spacing: 2px; padding: 11px 20px; margin-bottom: 45px; }
-  .hud__line { display: none; }
+  .stack {
+    margin-bottom: 24px;
+  }
+
+  .divider {
+    margin-bottom: 26px;
+  }
+
+  .cta {
+    font-size: 10px;
+    letter-spacing: 2px;
+    padding: 11px 20px;
+    margin-bottom: 30px;
+  }
+
+  .rotate-hint {
+    width: min(260px, calc(100vw - 48px));
+    margin-top: -12px;
+    margin-bottom: 24px;
+    padding: 18px 16px;
+  }
+
+  .rotate-hint__device {
+    position: relative;
+    width: 44px;
+    height: 68px;
+    margin-bottom: 14px;
+    border: 1.5px solid rgba(#01f1f1, .9);
+    border-radius: 9px;
+    color: #fff;
+    filter: drop-shadow(0 0 7px rgba(1, 241, 241, .55));
+  }
+
+  .rotate-hint__screen {
+    width: 36px;
+    height: 56px;
+    border: 1px solid rgba(255, 255, 255, .32);
+    border-radius: 4px;
+  }
+
+  .rotate-hint__sensor {
+    position: absolute;
+    top: 4px;
+    left: 50%;
+    width: 6px;
+    height: 2px;
+    border-radius: 2px;
+    background: rgba(#01f1f1, .8);
+    transform: translateX(-50%);
+  }
+
+  .rotate-hint__text {
+    color: rgba(255, 255, 255, .9);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 2.6px;
+  }
+
+  .rotate-hint__status {
+    margin-top: 7px;
+    color: rgba($accent, .72);
+    font-size: 8px;
+    letter-spacing: 1.8px;
+  }
+
+  .home__content {
+    position: static;
+  }
+
+  .social {
+    position: absolute;
+    bottom: 30px;
+    left: 0;
+    width: 100%;
+    justify-content: center;
+    gap: 28px;
+    z-index: 10;
+  }
+
+  .social__link {
+    opacity: 0.7;
+  }
+
+  .social__icon {
+    width: 15px;
+    height: 15px;
+  }
+
+  .hud__line {
+    display: none;
+  }
 }
+
 
 // ─────────────────────────────────────────────────────────────────
 // MOBILE LANDSCAPE — contenido compacto y centrado
