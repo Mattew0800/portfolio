@@ -2,6 +2,7 @@
   display: block;
   width: 100%;
   height: 100vh;
+  height: 100dvh; // dvh: excluye barras del navegador en mobile
   margin: 0;
   padding: 0;
   background: #000;
@@ -17,6 +18,21 @@
   background: #000;
 }
 
+.viewer-container--blocked {
+  touch-action: none;
+}
+
+.viewer-viewport {
+  width: 100%;
+  height: 100%;
+  position: relative;
+}
+
+.viewer-viewport--hidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 canvas {
   display: block;
   width: 100%;
@@ -26,9 +42,6 @@ canvas {
   padding: 0;
 }
 
-// ─────────────────────────────────────────────────────────────────
-// LOADING OVERLAY
-// ─────────────────────────────────────────────────────────────────
 .loading-overlay {
   position: absolute;
   inset: 0;
@@ -47,9 +60,6 @@ canvas {
   }
 }
 
-// ─────────────────────────────────────────────────────────────────
-// MODAL LAYER
-// ─────────────────────────────────────────────────────────────────
 .modal-layer {
   position: absolute;
   inset: 0;
@@ -60,5 +70,3 @@ canvas {
     pointer-events: auto;
   }
 }
-
-

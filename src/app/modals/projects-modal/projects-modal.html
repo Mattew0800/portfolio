@@ -227,7 +227,7 @@
                     (click)="closeImageViewer()"
                     aria-label="Cerrar visor"
                 >
-                    [ × ]
+                    ×
                 </button>
 
                 <!-- Contenedor de imagen centrado -->
@@ -247,15 +247,8 @@
                         (click)="prevImage()"
                         aria-label="Imagen anterior"
                     >
-                        [ ← ]
+                        ←
                     </button>
-
-                    <!-- Contador -->
-                    <div class="image-viewer__info">
-                        <span class="image-viewer__counter">
-                            {{ currentImageIndex + 1 }} / {{ selectedProject.images.length }}
-                        </span>
-                    </div>
 
                     <!-- Botón navegación derecha -->
                     <button
@@ -263,7 +256,7 @@
                         (click)="nextImage()"
                         aria-label="Siguiente imagen"
                     >
-                        [ → ]
+                        →
                     </button>
                 </div>
             </div>

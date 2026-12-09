@@ -35,7 +35,9 @@
     <div class="csf-bottom-panel">
         <div class="csf-bottom-left">
             <button
+                    type="button"
                     class="csf-return-btn"
+                    (pointerup)="onReturnPointerUp($event)"
                     (click)="onBack()"
                     aria-label="Return to previous screen">
                 <span class="csf-return-icon" aria-hidden="true"></span>

@@ -60,8 +60,8 @@ export class AboutComponent implements OnInit, AfterViewInit, OnDestroy {
     ];
 
     readonly timeline: TimelineEntry[] = [
-        { year: '2025', title: 'Desarrollador Fullstack Junior', place: 'Freelance / Proyectos personales', type: 'exp' },
-        { year: '2024', title: 'Técnico en Programación',        place: 'Universidad Tecnológica Nacional', type: 'edu' },
+        { year: '2026', title: 'Frontend Developer', place: 'HoyJugás', type: 'exp' },
+        { year: '2026', title: 'Técnico Universitario en Programación',        place: 'Universidad Tecnológica Nacional', type: 'edu' },
     ];
 
     @ViewChild('photoCanvas', { static: false })

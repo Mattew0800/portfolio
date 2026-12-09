@@ -70,7 +70,6 @@ export class EmailService {
                 this.PUBLIC_KEY
             );
         } catch (error) {
-            console.error('Error al enviar el correo:', error);
             throw error;
         }
     }

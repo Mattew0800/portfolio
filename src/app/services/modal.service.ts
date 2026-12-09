@@ -33,7 +33,6 @@ export class ModalService {
   constructor(private moduleStateService: ModuleStateService) {}
 
   openModal(modalName: string): void {
-    console.log(`📂 Abriendo modal: ${modalName}`);
     this.activeModalSubject.next(modalName);
 
     // Registrar en el log
@@ -43,12 +42,10 @@ export class ModalService {
     const moduleNumber = this.modalToModuleMap[modalName.toLowerCase()];
     if (moduleNumber) {
       this.moduleStateService.setVisitedModule(moduleNumber);
-      console.log(`✅ Módulo ${moduleNumber} marcado como visitado`);
     }
   }
 
   closeModal(): void {
-    console.log(`✅ Cerrando modal`);
     this.activeModalSubject.next(null);
   }
 
