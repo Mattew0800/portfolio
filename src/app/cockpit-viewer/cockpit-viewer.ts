@@ -46,6 +46,9 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     activeModal: string | null = null;
     isMobilePortrait = false;
     private isMobileDevice = false;
+    get shouldBlockViewer(): boolean {
+        return this.isMobileDevice && this.isMobilePortrait;
+    }
 
     private readonly orientationQuery = '(orientation: portrait) and (pointer: coarse) and (max-width: 1024px)';
     private readonly mobileDeviceQuery = '(pointer: coarse)';
@@ -83,6 +86,8 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private mobileSelectedMainScreenIndex: number = -1;
     private hoverTextures: Map<number, THREE.CanvasTexture> = new Map();
     private isPreRenderingTextures: boolean = false;
+    private hasAppliedLandscapeEntryReset = false;
+    private readonly mobileLandscapeTargetDistance = 11.85;
 
     private logScreenAnimFrame = 0;
     private logScreenCanvas?: HTMLCanvasElement;
@@ -119,7 +124,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     ngOnInit(): void {
         this.setupOrientationGuard();
 
-        if (!this.isMobilePortrait) {
+        if (!this.shouldBlockViewer) {
             this.initializeViewerOnce();
         }
 
@@ -189,9 +194,9 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
     private handleOrientationChange(isPortrait: boolean): void {
         this.isMobilePortrait = isPortrait;
 
-        if (!isPortrait) {
+        if (!this.shouldBlockViewer) {
             this.initializeViewerOnce();
-            setTimeout(() => this.onWindowResize(), 0);
+            setTimeout(() => this.resetCameraForLandscapeEntry(), 0);
         }
 
         if (this.threeInitialized) {
@@ -209,6 +214,36 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
         this.animate();
         this.setupMouseEvents();
         this.threeInitialized = true;
+    }
+
+    private resetCameraForLandscapeEntry(): void {
+        if (!this.threeInitialized || this.shouldBlockViewer || !this.isMobileDevice) {
+            return;
+        }
+
+        if (!this.hasAppliedLandscapeEntryReset) {
+            this.hasAppliedLandscapeEntryReset = true;
+        }
+
+        this.onWindowResize();
+
+        if (this.originalCameraPosition.lengthSq() > 0) {
+            this.camera.position.copy(this.originalCameraPosition);
+        } else {
+            this.camera.position.set(0.010, 1.178, -12.362);
+        }
+
+        this.camera.rotation.set(-3.047, 0.001, 3.142);
+
+        if (this.originalControlsTarget.lengthSq() > 0) {
+            this.controls.target.copy(this.originalControlsTarget);
+        } else {
+            this.controls.target.set(0, 0, 0);
+        }
+
+        this.controls.update();
+        this.applyControlRestrictions();
+        this.controls.update();
     }
 
     private initScene(): void {
@@ -285,6 +320,10 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
                     this.originalCameraRotation.copy(this.camera.rotation);
                     this.originalControlsTarget.copy(this.controls.target);
                     this.applyControlRestrictions();
+                }
+
+                if (!this.shouldBlockViewer && this.isMobileDevice && !this.hasAppliedLandscapeEntryReset) {
+                    this.resetCameraForLandscapeEntry();
                 }
 
                 this.findScreens(gltf.scene);
@@ -2005,7 +2044,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
 
         // Restricciones de zoom - muy limitadas
         if (this.isMobileDevice && !this.isMobilePortrait) {
-            const mobileLandscapeMinDistance = currentDistance - 0.55;
+            const mobileLandscapeMinDistance = this.mobileLandscapeTargetDistance;
             this.controls.enableZoom = false;
             this.controls.minDistance = mobileLandscapeMinDistance;
             this.controls.maxDistance = currentDistance + 0.3;
@@ -2015,6 +2054,7 @@ export class CockpitViewerComponent implements OnInit, OnDestroy {
             this.camera.position.copy(
                 this.controls.target.clone().add(direction.multiplyScalar(mobileLandscapeMinDistance))
             );
+            this.controls.maxDistance = mobileLandscapeMinDistance;
             this.controls.update();
         } else {
             this.controls.enableZoom = true;
